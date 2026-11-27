@@ -142,14 +142,14 @@ export function drawOriginalBird(ctx: CanvasRenderingContext2D, bird: BirdState)
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = '#facc15'; // Yellow 400
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(0, 0, 18, 15, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#eab308';
+    ctx.fillStyle = '#eab308'; // Yellow 600
     ctx.beginPath();
     ctx.ellipse(-2, 5, 12, 8, 0, 0, Math.PI * 2);
     ctx.fill();

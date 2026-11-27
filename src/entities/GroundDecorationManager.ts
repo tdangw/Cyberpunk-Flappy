@@ -1,25 +1,27 @@
 export class GroundDecorationManager {
     private decorations: { x: number; y: number; type: string; variant: number; scale: number; rotation: number }[] = [];
     private groundCracks: { x: number; y: number; seed: number }[] = [];
-    private density: number = 40;
+    private density: number = 60;
     private nextGap: number = 0;
     private patternCount: number = 0;
     private currentPattern: string = 'random';
+    private currentTheme: string = 'neon';
 
     constructor() { }
 
-    reset(width: number, height: number, groundHeight: number): void {
+    reset(width: number, height: number, groundHeight: number, theme: string = 'neon'): void {
         this.decorations = [];
         this.nextGap = Math.random() * this.density + 10;
         this.patternCount = 0;
         this.currentPattern = 'random';
+        this.currentTheme = theme;
         this.groundCracks = [];
 
         // Pre-fill screen
         let currentX = 0;
         while (currentX < width + 100) {
             this.spawnDecorationAt(currentX, height, groundHeight);
-            currentX += Math.random() * this.density + 10;
+            currentX += this.density + Math.random() * 20;
         }
     }
 
@@ -41,46 +43,45 @@ export class GroundDecorationManager {
         }
 
         // Spawn new ones based on gap from the last added decoration
-        // If no decorations, treat the last one as being way off-screen to the left
         const lastDecorX = this.decorations.length > 0
             ? this.decorations[this.decorations.length - 1].x
             : -1000;
 
         const spawnX = width + 50;
 
-        // If the gap is large enough, spawn a new one
         if (spawnX - lastDecorX > this.nextGap) {
-            // Random chance check is removed here to ensure consistent density, 
-            // or we keep it but only if we really want gaps.
-            // Given user feedback "too few grass", let's fill every gap.
-
-            // Performance Cap: Don't spawn if too many items (e.g., > 35) 
-            if (this.decorations.length < 35) {
+            if (this.decorations.length < 50) {
                 this.spawnDecorationAt(width + 50, height, groundHeight);
             }
-
-            // Calculate next gap
-            this.nextGap = Math.random() * this.density + 10;
+            this.nextGap = this.density + Math.random() * 20;
         }
     }
 
     private spawnDecorationAt(x: number, height: number, groundHeight: number): void {
-        // Pattern Selection Logic
+        // Pattern Selection Logic based on Theme
         if (this.patternCount <= 0) {
-            // Pick a new pattern: 40% grass cluster, 30% flower cluster, 10% rock cluster, 20% random mix
             const rand = Math.random();
-            if (rand < 0.45) {
-                this.currentPattern = 'grass';
-                this.patternCount = 2 + Math.floor(Math.random() * 4); // Cluster of 2-5
-            } else if (rand < 0.75) {
-                this.currentPattern = 'flower';
-                this.patternCount = 2 + Math.floor(Math.random() * 3); // Cluster of 2-4
-            } else if (rand < 0.85) {
-                this.currentPattern = 'rock';
-                this.patternCount = 1 + Math.floor(Math.random() * 2); // Cluster of 1-2 rocks
+            this.patternCount = 1 + Math.floor(Math.random() * 3);
+
+            if (this.currentTheme === 'jungle' || this.currentTheme === 'sunny') {
+                if (rand < 0.4) this.currentPattern = 'grass';
+                else if (rand < 0.7) this.currentPattern = 'flower';
+                else if (rand < 0.85) this.currentPattern = 'mushroom';
+                else this.currentPattern = 'neon_snail';
+            } else if (this.currentTheme === 'neon' || this.currentTheme === 'forge') {
+                if (rand < 0.5) this.currentPattern = 'rock';
+                else if (rand < 0.8) this.currentPattern = 'bullet_case';
+                else this.currentPattern = 'energy_cell';
+            } else if (this.currentTheme === 'ocean') {
+                if (rand < 0.5) this.currentPattern = 'grass'; // Kelp
+                else if (rand < 0.8) this.currentPattern = 'rock'; // Coral
+                else this.currentPattern = 'neon_snail'; // Sea shell/snail
+            } else if (this.currentTheme === 'volcano') {
+                if (rand < 0.6) this.currentPattern = 'rock'; // Obsidian
+                else if (rand < 0.9) this.currentPattern = 'energy_cell';
+                else this.currentPattern = 'bullet_case';
             } else {
                 this.currentPattern = 'random';
-                this.patternCount = 3 + Math.floor(Math.random() * 5); // Cluster of 3-7 mixed
             }
         }
 
@@ -90,7 +91,6 @@ export class GroundDecorationManager {
             type = types[Math.floor(Math.random() * types.length)];
         } else {
             type = this.currentPattern;
-            // 15% noise chance to break the pattern slightly for natural look
             if (Math.random() < 0.15) {
                 const noiseTypes = ['grass', 'flower', 'rock'];
                 type = noiseTypes[Math.floor(Math.random() * noiseTypes.length)];
@@ -101,16 +101,13 @@ export class GroundDecorationManager {
 
         let y = height - groundHeight;
         let scale = 0.8 + Math.random() * 0.4;
-        let rotation = (Math.random() - 0.5) * 0.2; // Slight tilt
-
-        // Adjustment for type
-        // if (type === 'rock') y += 5;
+        let rotation = (Math.random() - 0.5) * 0.2;
 
         this.decorations.push({
             x: x,
             y: y,
             type: type,
-            variant: Math.floor(Math.random() * 3), // 3 variants per type
+            variant: Math.floor(Math.random() * 3),
             scale: scale,
             rotation: rotation
         });
@@ -126,9 +123,6 @@ export class GroundDecorationManager {
 
     render(ctx: CanvasRenderingContext2D): void {
         ctx.save();
-
-        // Optimize clipping? No, just draw
-        // Performance: Only draw visible items
         for (const dec of this.decorations) {
             if (dec.x < -50 || dec.x > ctx.canvas.width + 50) continue;
 
@@ -143,18 +137,24 @@ export class GroundDecorationManager {
                 this.drawFlower(ctx, dec.variant);
             } else if (dec.type === 'rock') {
                 this.drawRock(ctx, dec.variant);
+            } else if (dec.type === 'mushroom') {
+                this.drawMushroom(ctx, dec.variant);
+            } else if (dec.type === 'neon_snail') {
+                this.drawNeonSnail(ctx, dec.variant);
+            } else if (dec.type === 'bullet_case') {
+                this.drawBulletCase(ctx, dec.variant);
+            } else if (dec.type === 'energy_cell') {
+                this.drawEnergyCell(ctx, dec.variant);
             }
 
             ctx.restore();
         }
 
-        // Draw Ground Cracks
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
         ctx.lineWidth = 2;
         for (const crack of this.groundCracks) {
             this.drawCrackDecoration(ctx, crack.x, crack.y, crack.seed);
         }
-
         ctx.restore();
     }
 
@@ -163,7 +163,7 @@ export class GroundDecorationManager {
         ctx.lineJoin = 'miter';
         ctx.lineCap = 'butt';
 
-        const getJaggedPath = (sx: number, sy: number, angle: number, radius: number) => {
+        const getJaggedPath = (sx: number, sy: number, angle: number, radius: number, jitterScale: number = 0.6) => {
             let curX = sx;
             let curY = sy;
             const segments = 5;
@@ -171,7 +171,8 @@ export class GroundDecorationManager {
             const points: { x: number, y: number }[] = [{ x: sx, y: sy }];
 
             for (let i = 0; i < segments; i++) {
-                const jitter = (Math.sin(seed * 4000 + i) * 0.6);
+                const jitter = (Math.sin(seed * 4200 + i * 1.8) * 0.4 +
+                    Math.sin(seed * 2222 - i * 0.9) * 0.3) * jitterScale;
                 curX += Math.cos(angle + jitter) * step;
                 curY += Math.sin(angle + jitter) * step * 0.5;
                 points.push({ x: curX, y: curY });
@@ -179,23 +180,36 @@ export class GroundDecorationManager {
             return points;
         };
 
-        // 1. Core Radiating Gaps (Varying intensities)
-        const angles = [0.4, 0.8, 1.2, 1.8, 2.3, 2.7];
+        const gapCount = 2 + Math.floor(seed * 2);
+        const angles: number[] = [];
+        for (let i = 0; i < gapCount; i++) angles.push((i / gapCount) * Math.PI + (seed * 0.4 - 0.2));
+
         angles.forEach((ang, idx) => {
             const len = 12 + (Math.sin(seed * idx) + 1) * 15;
             const pts = getJaggedPath(x, y, ang, len);
-
-            // Mix of bold and faint
-            const isMain = idx === 1 || idx === 3 || (idx === 4 && seed > 0.5);
+            const isMain = idx % 2 === 0 || seed > 0.8;
             ctx.beginPath();
             ctx.moveTo(pts[0].x, pts[0].y);
             pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
 
-            ctx.lineWidth = isMain ? (1.5 + seed * 1.5) : (0.6 + seed * 0.5);
-            ctx.strokeStyle = isMain ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.3)';
+            ctx.lineWidth = isMain ? (1.5 + seed * 2) : (0.5 + seed * 0.5);
+            ctx.strokeStyle = isMain ? `rgba(0,0,0,${0.5 + seed * 0.2})` : `rgba(0,0,0,${0.2 + seed * 0.2})`;
             ctx.stroke();
 
-            // Highlight (Top edge)
+            if (isMain && seed > 0.2) {
+                const bPtIdx = 2 + Math.floor(seed * 2);
+                if (bPtIdx < pts.length) {
+                    const bPt = pts[bPtIdx];
+                    const bAng = ang + (idx % 2 === 0 ? 0.6 : -0.6);
+                    const bPts = getJaggedPath(bPt.x, bPt.y, bAng, len * 0.4);
+                    ctx.beginPath();
+                    ctx.moveTo(bPt.x, bPt.y);
+                    bPts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+                    ctx.lineWidth = ctx.lineWidth * 0.6;
+                    ctx.stroke();
+                }
+            }
+
             if (isMain) {
                 ctx.beginPath();
                 ctx.moveTo(pts[0].x, pts[0].y - 0.5);
@@ -206,56 +220,44 @@ export class GroundDecorationManager {
             }
         });
 
-        // 2. Hairline cracks (Very faint)
-        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+        const hairlineCount = 3 + Math.floor(seed * 6);
+        ctx.strokeStyle = `rgba(0,0,0,${0.1 + seed * 0.15})`;
         ctx.lineWidth = 0.4;
-        for (let i = 0; i < 5; i++) {
-            const ang = 0.2 + (seed * 2.8) + (Math.sin(i) * 0.3);
-            const pts = getJaggedPath(x, y, ang, 8 + seed * 8);
+        for (let i = 0; i < hairlineCount; i++) {
+            const ang = (seed * Math.PI) + (Math.sin(i * 123) * 1.5);
+            const pts = getJaggedPath(x, y, ang, 6 + seed * 10, 1.2);
             ctx.beginPath();
             ctx.moveTo(pts[0].x, pts[0].y);
             pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
             ctx.stroke();
         }
 
-        // 3. Smaller Surface Chips
-        ctx.fillStyle = 'rgba(10,10,10,0.7)';
-        for (let i = 0; i < 8; i++) {
-            const rx = x + (Math.sin(seed * 3000 + i) * 25);
-            const ry = y + (Math.abs(Math.cos(seed * 2000 + i)) * 8);
-            const s = 0.8 + seed * 2;
-            ctx.beginPath();
-            ctx.moveTo(rx, ry);
-            ctx.lineTo(rx + s, ry + s / 2);
-            ctx.lineTo(rx + s / 2, ry + s);
-            ctx.closePath();
-            ctx.fill();
-        }
-
         ctx.restore();
     }
 
     private drawGrass(ctx: CanvasRenderingContext2D, variant: number): void {
-        // Green Grass
-        ctx.strokeStyle = '#4ade80'; // Bright Green default
-        ctx.fillStyle = '#22c55e';
+        const theme = this.currentTheme;
+        if (theme === 'ocean') {
+            ctx.strokeStyle = '#10b981'; // Teal for kelp
+            ctx.fillStyle = '#065f46';
+        } else {
+            ctx.strokeStyle = '#4ade80';
+            ctx.fillStyle = '#22c55e';
+        }
         ctx.lineWidth = 2;
         ctx.lineCap = 'round';
 
         ctx.beginPath();
         if (variant === 0) {
-            // Tuft
             ctx.moveTo(0, 0); ctx.quadraticCurveTo(-5, -15, -10, -5);
             ctx.moveTo(0, 0); ctx.quadraticCurveTo(2, -20, 0, -10);
             ctx.moveTo(0, 0); ctx.quadraticCurveTo(8, -12, 10, -2);
             ctx.stroke();
         } else if (variant === 1) {
-            // Bushy
             ctx.moveTo(0, 0);
             ctx.arc(0, -5, 8, Math.PI, 0);
             ctx.fill();
         } else {
-            // Tall
             ctx.moveTo(0, 0); ctx.lineTo(-2, -18);
             ctx.moveTo(3, 0); ctx.lineTo(5, -15);
             ctx.stroke();
@@ -263,7 +265,6 @@ export class GroundDecorationManager {
     }
 
     private drawFlower(ctx: CanvasRenderingContext2D, variant: number): void {
-        // Stem
         ctx.strokeStyle = '#4ade80';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -271,23 +272,30 @@ export class GroundDecorationManager {
         ctx.quadraticCurveTo(5, -10, 0, -20);
         ctx.stroke();
 
-        // Bloom
-        ctx.fillStyle = variant === 0 ? '#f472b6' : (variant === 1 ? '#facc15' : '#c084fc'); // Pink, Yellow, Purple
+        ctx.fillStyle = variant === 0 ? '#f472b6' : (variant === 1 ? '#facc15' : '#c084fc');
         ctx.beginPath();
         ctx.arc(0, -20, 5, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = '#fff'; // Center
+        ctx.fillStyle = '#fff';
         ctx.beginPath();
         ctx.arc(0, -20, 2, 0, Math.PI * 2);
         ctx.fill();
     }
 
     private drawRock(ctx: CanvasRenderingContext2D, variant: number): void {
-        ctx.fillStyle = '#555'; // Dark Grey
+        const theme = this.currentTheme;
+        if (theme === 'ocean') {
+            ctx.fillStyle = variant === 0 ? '#fb7185' : (variant === 1 ? '#38bdf8' : '#fbbf24');
+        } else if (theme === 'volcano') {
+            ctx.fillStyle = '#111';
+        } else {
+            ctx.fillStyle = '#555';
+        }
+
         ctx.beginPath();
         if (variant === 0) {
-            ctx.arc(0, 0, 8, Math.PI, 0); // Dome
+            ctx.arc(0, 0, 8, Math.PI, 0);
         } else if (variant === 1) {
             ctx.moveTo(-10, 0);
             ctx.lineTo(-5, -8);
@@ -298,5 +306,81 @@ export class GroundDecorationManager {
             ctx.arc(4, 0, 7, Math.PI, 0);
         }
         ctx.fill();
+
+        if (theme === 'ocean') {
+            ctx.fillStyle = 'rgba(255,255,255,0.3)';
+            ctx.beginPath();
+            ctx.arc(-2, -4, 1.5, 0, Math.PI * 2);
+            ctx.arc(3, -6, 1, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    private drawMushroom(ctx: CanvasRenderingContext2D, variant: number): void {
+        ctx.fillStyle = '#e5e7eb';
+        ctx.fillRect(-2, -8, 4, 8);
+        const colors = ['#ef4444', '#a855f7', '#8b5cf6'];
+        ctx.fillStyle = colors[variant % colors.length];
+        ctx.beginPath();
+        ctx.ellipse(0, -8, 10, 6, 0, Math.PI, 0);
+        ctx.fill();
+        if (variant === 0) {
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(-4, -10, 1.5, 0, Math.PI * 2);
+            ctx.arc(3, -9, 1.2, 0, Math.PI * 2);
+            ctx.arc(0, -12, 1, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    private drawNeonSnail(ctx: CanvasRenderingContext2D, variant: number): void {
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.ellipse(-2, -2, 8, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(4, -3); ctx.lineTo(6, -6);
+        ctx.moveTo(3, -3); ctx.lineTo(4, -7);
+        ctx.stroke();
+        const shellColors = ['#d97706', '#92400e', '#78350f'];
+        ctx.fillStyle = shellColors[variant % 3];
+        ctx.beginPath();
+        ctx.arc(-2, -6, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+        ctx.beginPath();
+        ctx.arc(-2, -6, 3, 0, Math.PI);
+        ctx.stroke();
+    }
+
+    private drawBulletCase(ctx: CanvasRenderingContext2D, variant: number): void {
+        ctx.save();
+        ctx.rotate(Math.PI / 4 + variant);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-6, -2, 12, 4);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(4, -2.5, 2, 5);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(-6, -1.5, 1, 3);
+        ctx.restore();
+    }
+
+    private drawEnergyCell(ctx: CanvasRenderingContext2D, variant: number): void {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-5, -12, 10, 12);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-2, -14, 4, 2);
+        const colors = ['#00fff7', '#ff00ff', '#39ff14'];
+        ctx.fillStyle = colors[variant % 3];
+        ctx.fillRect(-5, -6, 10, 2);
+        ctx.strokeStyle = colors[variant % 3];
+        ctx.lineWidth = 1;
+        ctx.shadowBlur = 5;
+        ctx.shadowColor = colors[variant % 3];
+        ctx.strokeRect(-5, -12, 10, 12);
+        ctx.shadowBlur = 0;
     }
 }

@@ -38,7 +38,8 @@ export interface MapDefinition {
 }
 
 export interface PlayerData {
-    coins: number;
+    eggs: number;
+    feathers: number;
     ownedSkins: string[];
     equippedSkin: string;
     highScore?: number;
@@ -49,7 +50,7 @@ export interface PlayerData {
     maxDistance?: number;
     mapHighScores?: { [key: string]: number };
     mapMaxDistances?: { [key: string]: number };
-    mapTotalCoins?: { [key: string]: number };
+    mapTotalEggs?: { [key: string]: number };
 }
 
 export interface Particle {
@@ -82,16 +83,20 @@ export interface Pipe {
     cracks?: Crack[];
 }
 
-export interface Coin {
+export interface Egg {
     x: number;
     y: number;
     r: number;
     collected: boolean;
     wobble: number;
+    isBag?: boolean;
+    bagLevel?: number;
+    bagValue?: number;
+    isFeather?: boolean;
 }
 
 export interface GroundEnemy {
-    type: 'goomba' | 'snail' | 'bullet';
+    type: 'shroomy' | 'shell' | 'dart_bullet';
     x: number;
     y: number;
     vy?: number; // Vertical velocity for falling enemies
@@ -103,6 +108,7 @@ export interface GroundEnemy {
     crawlingSpeed: number;
     animFrame: number;
     dead: boolean;
+    variant?: string; // This holds the "X-X" part (e.g. 'neon-blue', 'magma-v1')
 }
 
 export interface SkinDefinition {
@@ -132,9 +138,22 @@ export interface BirdState {
     stabilizeTimer: number;
     invulnerableTimer: number;
     // Boost State Extension
-    nitroType?: string;
-    nitroRemaining?: number;
-    nitroCapacity?: number;
+    energyType?: string;
+    energyRemaining?: number;
+    energyCapacity?: number;
+    dashCooldownTimer?: number;
+    currentDashSequenceMeters?: number;
 }
+
+export interface BundleDefinition {
+    id: string;
+    name: string;
+    description: string;
+    price: number;
+    skinIds: string[];
+    category: string; // e.g. 'Pigeon', 'Shark'
+}
+
+export type WeatherType = 'normal' | 'light_rain' | 'heavy_rain' | 'gloomy';
 
 export type GameState = 'SPLASH' | 'START' | 'PLAYING' | 'PAUSED' | 'DYING' | 'GAMEOVER';

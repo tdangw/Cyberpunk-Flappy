@@ -77,17 +77,17 @@ export class LeaderboardScreen {
 
         let highScore = 0;
         let maxDist = 0;
-        let totalCoins = 0;
+        let totalEggs = 0;
 
         if (isClassic) {
             highScore = this.ui.saveManager.getHighScore(true);
             maxDist = 0;
-            totalCoins = 0;
+            totalEggs = 0;
         } else if (mapDef) {
             const mId = mapDef.id;
             highScore = this.ui.saveManager.getMapHighScore(mId);
             maxDist = this.ui.saveManager.getMapMaxDistance(mId);
-            totalCoins = this.ui.saveManager.getMapTotalCoins(mId);
+            totalEggs = this.ui.saveManager.getMapTotalEggs(mId);
         }
 
         container.innerHTML = `
@@ -102,8 +102,8 @@ export class LeaderboardScreen {
             </div>
 
             <div class="lb-detail-row">
-                <div class="lb-detail-label">CREDITS ACQUIRED</div>
-                <div class="lb-detail-value">${totalCoins} <span class="unit">$</span></div>
+                <div class="lb-detail-label">EGGS ACQUIRED</div>
+                <div class="lb-detail-value">${totalEggs} <span class="unit">$</span></div>
             </div>
         `;
     }

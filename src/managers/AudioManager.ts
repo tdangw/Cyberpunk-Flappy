@@ -38,11 +38,11 @@ export class AudioManager {
             { id: 'score', file: 'score.wav' },
             { id: 'hit', file: 'hit.wav' },
             { id: 'die', file: 'die.wav' },
-            { id: 'coin', file: 'coin.wav' },
+            { id: 'egg', file: 'egg.wav' },
             { id: 'dash', file: 'dash.wav' },
             { id: 'click', file: 'click.wav' },
             { id: 'gameover', file: 'gameover.wav' },
-            { id: 'unlock', file: 'coin.wav' },
+            { id: 'unlock', file: 'egg.wav' },
             { id: 'buy_success', file: 'match.mp3' },
             { id: 'buy_fail', file: 'wrong.mp3' },
             { id: 'stunt', file: 'stunt.mp3' }
@@ -52,7 +52,7 @@ export class AudioManager {
             this.sounds.set(s.id, new Howl({
                 src: [`audio/${s.file}`],
                 volume: this.config.sfxVolume,
-                onloaderror: () => console.warn(`Audio file not found: /audio/${s.file}`)
+                onloaderror: () => { }
             }));
         });
     }
@@ -77,7 +77,7 @@ export class AudioManager {
             src: [`audio/${file}`],
             loop: true,
             volume: this.config.bgmVolume,
-            onloaderror: () => console.warn(`BGM file not found: /audio/${file}`)
+            onloaderror: () => { }
         });
 
         if (this.config.bgmEnabled) {

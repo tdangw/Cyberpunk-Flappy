@@ -1,6 +1,6 @@
 import type { Pipe, GameConfig, Crack } from '../types';
 import { CANVAS, COLORS } from '../config/constants';
-import { CoinManager } from './CoinManager';
+import { EggManager } from './EggManager';
 import { EnemyManager } from './EnemyManager';
 
 /**
@@ -9,7 +9,7 @@ import { EnemyManager } from './EnemyManager';
 export class PipeManager {
     private pipes: Pipe[] = [];
     private config: GameConfig;
-    private coinManager: CoinManager;
+    private eggManager: EggManager;
     private enemyManager: EnemyManager;
     private pipeStyle: string = 'cyber';
     private pipeColor: string = COLORS.NEON_PINK;
@@ -21,9 +21,9 @@ export class PipeManager {
     private patternRemaining: number = 0;
     private lastPipeTop: number = 300;
 
-    constructor(config: GameConfig, coinManager: CoinManager, enemyManager: EnemyManager) {
+    constructor(config: GameConfig, eggManager: EggManager, enemyManager: EnemyManager) {
         this.config = config;
-        this.coinManager = coinManager;
+        this.eggManager = eggManager;
         this.enemyManager = enemyManager;
         this.setNextPipeInterval();
     }
@@ -101,16 +101,21 @@ export class PipeManager {
         let spawnX = CANVAS.WIDTH + 150;
         const lastPipe = this.pipes[this.pipes.length - 1];
 
-        // Enemy Spawning
+        // Enemy Spawning - Normal Production Rate (approx 30% chance)
         const randEvent = Math.random();
+        // Do not spawn enemies during complex events, and ensure enough spacing
         if (!isClassic && !wasEvent && this.currentPipeInterval > 150) {
-            if (randEvent < 0.12) {
+            if (randEvent < 0.1) {
+                // Ground enemy (Shroomy-Basic-v1 or Shell-Basic-v1)
                 this.enemyManager.spawnGroundEnemy(spawnX + 200);
-            } else if (randEvent < 0.22) {
+            } else if (randEvent < 0.2) {
+                // Falling enemy (Shroomy-Aerial-v1 or Shell-Aerial-v1)
                 this.enemyManager.spawnFallingEnemy(spawnX, lastPipe ? lastPipe.top : 300);
-            } else if (randEvent < 0.40) {
+            } else if (randEvent < 0.3) {
+                // Dart Bullet-X-X
                 const midY = lastPipe ? (lastPipe.top + gap / 2) : 350;
-                this.enemyManager.spawnBullet(spawnX + 180, midY + (Math.random() - 0.5) * 100);
+                const variantKey = Math.random() > 0.5 ? 'Neon-Pink' : 'Classic-Blue';
+                this.enemyManager.spawnDartBullet(spawnX + 180, midY + (Math.random() - 0.5) * 100, variantKey);
             }
         }
 
@@ -145,13 +150,26 @@ export class PipeManager {
 
         if (this.patternRemaining > 0) this.patternRemaining--;
 
-        // Spawn Coin (Only in Non-Classic Modes)
+        // Spawn Egg (Only in Non-Classic Modes)
         if (!isClassic) {
             const isTight = this.currentPipeInterval < 150;
-            if (Math.random() < (isTight ? 0.1 : 0.4)) {
-                const coinX = pipe.x + 40;
-                const coinY = topH + gap / 2;
-                this.coinManager.spawn(coinX, coinY);
+            const spawnRoll = Math.random();
+            // ĐIỀU CHỈNH: Trúng giải thưởng nằm giữa ống. Tỷ lệ bình thường là 0.2 (20%). Nếu khoảng cách giữa 2 ống quá gần (isTight) thì giảm xuống 0.05 (5%).
+            const spawnThreshold = isTight ? 0.05 : 0.2;
+
+            if (spawnRoll < spawnThreshold) {
+                const eggX = pipe.x + 40;
+                const eggY = topH + gap / 2;
+
+                // ĐIỀU CHỈNH: 5% cơ hội giải thưởng này trở thành chuỗi (Trail).
+                if (Math.random() < 0.05) {
+                    const randomCount = Math.floor(Math.random() * 4) + 2; // 2 to 5
+                    this.eggManager.spawnTrail(eggX, eggY, randomCount);
+                } else {
+                    // ĐIỀU CHỈNH: 10% cơ hội giải thưởng đơn lẻ này sẽ thành Lông vũ, thay vì Trứng thường.
+                    const isFeather = Math.random() < 0.1;
+                    this.eggManager.spawn(eggX, eggY, false, 1, 0, isFeather);
+                }
             }
         }
     }
@@ -167,7 +185,7 @@ export class PipeManager {
             const midY = lastTop + gap / 2;
             const squadY = midY + (Math.random() > 0.5 ? -50 : 50);
             for (let i = 0; i < count; i++) {
-                this.enemyManager.spawnBullet(startX + i * 90, squadY);
+                this.enemyManager.spawnDartBullet(startX + i * 90, squadY, 'Neon-Pink');
             }
         } else if (type === 'bullet_stairs') {
             this.currentPipeInterval = 2500;
@@ -178,13 +196,13 @@ export class PipeManager {
 
             const startY1 = CANVAS.HEIGHT - CANVAS.GROUND_HEIGHT - 120;
             for (let i = 0; i < count; i++) {
-                this.enemyManager.spawnBullet(startX + i * hGap, startY1 - (i * vStep));
+                this.enemyManager.spawnDartBullet(startX + i * hGap, startY1 - (i * vStep));
             }
 
             const offsetX = (count * hGap) + 350;
             const startY2 = CANVAS.HEIGHT - CANVAS.GROUND_HEIGHT - 180;
             for (let i = 0; i < count; i++) {
-                this.enemyManager.spawnBullet(startX + offsetX + i * hGap, startY2 - (i * vStep));
+                this.enemyManager.spawnDartBullet(startX + offsetX + i * hGap, startY2 - (i * vStep));
             }
         } else if (type === 'bullet_zigzag') {
             this.currentPipeInterval = 2500;
@@ -196,8 +214,8 @@ export class PipeManager {
 
             for (let i = 0; i < count; i++) {
                 const x = startX + i * horizontalGap;
-                this.enemyManager.spawnBullet(x, topY);
-                this.enemyManager.spawnBullet(x, bottomY);
+                this.enemyManager.spawnDartBullet(x, topY, 'Classic-Blue');
+                this.enemyManager.spawnDartBullet(x, bottomY, 'Neon-Pink');
             }
         }
     }
@@ -206,7 +224,7 @@ export class PipeManager {
     setStyle(style: string): void { this.pipeStyle = style; }
 
     private setNextPipeInterval(): void {
-        const baseSpacing = 250;
+        const baseSpacing = this.config.pipeSpacing || 250;
 
         // 1. Logic for currently active patterns
         if (this.patternRemaining > 0) {
@@ -380,7 +398,9 @@ export class PipeManager {
             const step = radius / segments;
 
             for (let i = 0; i < segments; i++) {
-                const jitter = (Math.sin(seed * 3000 + i + radius) * jitterScale);
+                // Use multiple sin waves for more unpredictable jitter
+                const jitter = (Math.sin(seed * 4500 + i * 1.5 + radius) * 0.5 +
+                    Math.sin(seed * 1234 - i * 2.3) * 0.3) * jitterScale;
                 curX += Math.cos(angle + jitter) * step;
                 curY += Math.sin(angle + jitter) * step;
                 pts.push({ x: curX, y: curY });
@@ -392,56 +412,73 @@ export class PipeManager {
         ctx.lineJoin = 'miter';
         ctx.lineCap = 'butt';
 
-        // 1. Primary Fractures (Softened and blended)
-        const angles = [baseAngle, baseAngle + 0.4, baseAngle - 0.4];
+        // 1. Primary Fractures (Reduced count: 1 to 2 lines)
+        const primaryCount = 1 + Math.floor(seed * 2);
+        const primaryAngles: number[] = [baseAngle];
+        for (let i = 1; i < primaryCount; i++) {
+            const offset = (seed * 0.6 + 0.2) * (i % 2 === 0 ? 1 : -1) * (1 + i * 0.2);
+            primaryAngles.push(baseAngle + offset);
+        }
 
-        angles.forEach((ang, idx) => {
-            const radius = (idx === 0 ? 32 : 22) + seed * 18;
+        primaryAngles.forEach((ang, idx) => {
+            const radius = (idx === 0 ? 30 : 20) + seed * 20;
             const pts = getJaggedPath(startX, startY, ang, radius);
 
             ctx.beginPath();
             ctx.moveTo(pts[0].x, pts[0].y);
             pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
 
-            ctx.lineWidth = idx === 0 ? (2.5 + seed * 1.5) : (1 + seed);
-            ctx.strokeStyle = idx === 0 ? 'rgba(0,0,0,0.65)' : 'rgba(0,0,0,0.3)';
+            const isMain = idx === 0;
+            ctx.lineWidth = isMain ? (2 + seed * 2) : (0.8 + seed * 1.2);
+            ctx.strokeStyle = isMain ? `rgba(0,0,0,${0.6 + seed * 0.2})` : `rgba(0,0,0,${0.3 + seed * 0.2})`;
             ctx.stroke();
 
-            // Branching off main crack
-            if (idx === 0 && seed > 0.4) {
-                const bPt = pts[2];
-                const bPts = getJaggedPath(bPt.x, bPt.y, ang + 0.8, 12);
-                ctx.beginPath();
-                ctx.moveTo(bPt.x, bPt.y);
-                bPts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
-                ctx.lineWidth = 0.8;
-                ctx.stroke();
+            // Ensure at least one sub-branch for the main crack, or random for others
+            if (idx === 0 || (seed > 0.7 && idx === 1)) {
+                // Use a slightly different seed for branch point to avoid all looking same
+                const bSeed = (seed * 777) % 1;
+                const bPtIdx = 1 + Math.floor(bSeed * 3);
+                if (bPtIdx < pts.length) {
+                    const bPt = pts[bPtIdx];
+                    const bAng = ang + (Math.sin(seed * 987) > 0 ? 0.8 : -0.8) + (bSeed * 0.4 - 0.2);
+                    const bRadius = radius * (0.4 + bSeed * 0.4);
+                    const bPts = getJaggedPath(bPt.x, bPt.y, bAng, bRadius, 1.3);
+
+                    ctx.beginPath();
+                    ctx.moveTo(bPt.x, bPt.y);
+                    bPts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+                    ctx.lineWidth = ctx.lineWidth * 0.7;
+                    ctx.stroke();
+                }
             }
         });
 
-        // 2. Mesh Hairlines (Very subtle)
-        ctx.strokeStyle = 'rgba(0,0,0,0.15)';
-        ctx.lineWidth = 0.5;
-        for (let i = 0; i < 6; i++) {
-            const ang = baseAngle + (Math.sin(seed * i * 500) * 3);
-            const pts = getJaggedPath(startX, startY, ang, 8 + seed * 10, 1.5);
+        // 2. Mesh Hairlines (Randomized count and spread)
+        const hCount = 4 + Math.floor(seed * 5);
+        ctx.strokeStyle = `rgba(0,0,0,${0.1 + seed * 0.1})`;
+        ctx.lineWidth = 0.4;
+        for (let i = 0; i < hCount; i++) {
+            const spread = 2.5 + seed * 1.5;
+            const ang = baseAngle + (Math.sin(seed * i * 777 + i) * spread);
+            const pts = getJaggedPath(startX, startY, ang, 6 + seed * 12, 1.8);
             ctx.beginPath();
             ctx.moveTo(pts[0].x, pts[0].y);
             pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
             ctx.stroke();
         }
 
-        // 3. Focal Point (Impact Pit) - Use radial gradient for softness
-        const rw = 4 + seed * 2;
-        const rh = (crack.side === 'top' || crack.side === 'bottom') ? 2 : 4;
+        // 3. Focal Point (Impact Pit) - Randomized size and softness
+        const rw = 3 + seed * 4;
+        const rh = (crack.side === 'top' || crack.side === 'bottom') ? 2 : (4 + seed * 2);
         const grad = ctx.createRadialGradient(startX, startY, 0, startX, startY, rw);
-        grad.addColorStop(0, 'rgba(0,0,0,0.8)');
+        const coreOpacity = 0.7 + seed * 0.2;
+        grad.addColorStop(0, `rgba(0,0,0,${coreOpacity})`);
         grad.addColorStop(1, 'rgba(0,0,0,0)');
 
         ctx.fillStyle = grad;
         ctx.save();
         ctx.translate(startX, startY);
-        ctx.rotate(baseAngle);
+        ctx.rotate(baseAngle + (seed * 0.2 - 0.1));
         ctx.beginPath();
         ctx.ellipse(0, 0, rw, rh, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -990,26 +1027,26 @@ export class PipeManager {
             // Volcano Decorations: Rock Texture & Cracks (Always visible)
             if (!isRim) {
                 ctx.save();
-                // Rock Texture
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-                for (let i = 0; i < pbh; i += 20) {
-                    if ((i * 1.7 + Math.abs(top)) % 3 < 1) {
-                        const rx = pbx + (Math.sin(i * 0.1) * 0.5 + 0.5) * (pbw - 4);
+                // Rock Texture (Reduced frequency)
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+                for (let i = 0; i < pbh; i += 40) {
+                    if ((i + Math.abs(top)) % 4 < 1) {
+                        const rx = pbx + (Math.sin(i * 0.1) * 0.5 + 0.5) * (pbw - 8);
                         ctx.fillRect(rx, finalBY + i, 4, 4);
                     }
                 }
 
                 // Cracks (Static)
                 ctx.strokeStyle = '#441c11';
-                ctx.lineWidth = 2;
+                ctx.lineWidth = 1.5;
                 ctx.beginPath();
-                for (let y = 30; y < pbh - 30; y += 75) {
+                for (let y = 50; y < pbh - 50; y += 100) {
                     const cx = pbx + pbw / 2;
                     const cy = finalBY + y;
-                    if ((y + Math.abs(top)) % 50 > 25) {
-                        ctx.moveTo(cx - 15, cy - 5);
-                        ctx.lineTo(cx, cy + 5);
-                        ctx.lineTo(cx + 15, cy - 2);
+                    if ((y + Math.abs(top)) % 60 > 30) {
+                        ctx.moveTo(cx - 12, cy - 4);
+                        ctx.lineTo(cx, cy + 4);
+                        ctx.lineTo(cx + 12, cy - 2);
                     }
                 }
                 ctx.stroke();
@@ -1023,49 +1060,26 @@ export class PipeManager {
             if (!isRim) {
                 ctx.save();
 
-                // Chevron Pattern
-                // Use frames for subtle pulsation if burning mechanic
+                // Chevron Pattern (Simplified: no sidebars, no extra glow pass)
                 const pulse = (mech === 'burning') ? Math.sin(frames * 0.1) * 5 : 0;
 
                 ctx.strokeStyle = '#ff6600';
                 ctx.shadowColor = '#ff4500';
-                ctx.shadowBlur = 10 + pulse;
+                ctx.shadowBlur = 8 + pulse;
                 ctx.lineWidth = 3;
 
-                const spacing = 40;
+                const spacing = 60; // Increased spacing
                 const offset = (Math.abs(top) * 5) % spacing;
 
                 ctx.beginPath();
                 for (let y = offset; y < pbh; y += spacing) {
-                    if (y < 10 || y > pbh - 10) continue;
+                    if (y < 20 || y > pbh - 20) continue;
 
-                    // Apply crackShake to x-coordinates
                     const cx = pbx + pbw / 2 + crackShake;
                     const cy = finalBY + y;
-                    const size = 15;
+                    const size = 12;
 
                     // Chevron pointing down
-                    ctx.moveTo(cx - size, cy - size / 2);
-                    ctx.lineTo(cx, cy + size / 2);
-                    ctx.lineTo(cx + size, cy - size / 2);
-
-                    // Vertical sidebar lines 
-                    ctx.moveTo(pbx + 8 + crackShake, cy - size);
-                    ctx.lineTo(pbx + 8 + crackShake, cy + size);
-                }
-                ctx.stroke();
-
-                // Inner glow heat
-                ctx.strokeStyle = '#ffcc00';
-                ctx.lineWidth = 1;
-                ctx.shadowBlur = 5;
-                ctx.beginPath();
-                for (let y = offset; y < pbh; y += spacing) {
-                    if (y < 10 || y > pbh - 10) continue;
-                    const cx = pbx + pbw / 2 + crackShake;
-                    const cy = finalBY + y;
-                    const size = 15;
-
                     ctx.moveTo(cx - size, cy - size / 2);
                     ctx.lineTo(cx, cy + size / 2);
                     ctx.lineTo(cx + size, cy - size / 2);
@@ -1108,9 +1122,10 @@ export class PipeManager {
             const close = (p.mechanic === 'clamping' && p.passed) ? Math.min(30, t * 1.5) : 0;
             const finalBY = pby + fall + (isRim ? (pbx < bx ? -close : close) : (pby < top ? close : -close));
 
+            const rand = (n: number) => Math.abs(Math.sin(n * 127.1 + seed * 311.7)) % 1;
             // Ancient Stone Base
             const grad = ctx.createLinearGradient(pbx, finalBY, pbx + pbw, finalBY);
-            grad.addColorStop(0, '#1c1917'); grad.addColorStop(0.3, '#292524'); grad.addColorStop(1, '#0c0a09');
+            grad.addColorStop(0, '#1a1714'); grad.addColorStop(0.35, '#2a2420'); grad.addColorStop(0.7, '#201c18'); grad.addColorStop(1, '#0e0c0b');
             ctx.fillStyle = grad;
             ctx.beginPath();
             if (isRim) ctx.roundRect(pbx, finalBY, pbw, pbh, 3);
@@ -1118,25 +1133,154 @@ export class PipeManager {
             ctx.fill();
 
             if (!isRim) {
-                // Weathered Cracks
-                ctx.strokeStyle = '#44403c'; ctx.lineWidth = 1; ctx.beginPath();
-                for (let y = 30; y < pbh - 30; y += 50) {
-                    if ((y + seed) % 80 < 20) {
-                        ctx.moveTo(pbx + 10, finalBY + y); ctx.lineTo(pbx + pbw * 0.4, finalBY + y + 10);
+                // === Weathered Stone Cracks ===
+                ctx.save();
+                ctx.strokeStyle = '#3d3530';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                for (let y = 40; y < pbh - 40; y += 70) {
+                    if (rand(y + 1) > 0.5) {
+                        const cx = pbx + rand(y) * pbw;
+                        ctx.moveTo(cx, finalBY + y);
+                        ctx.lineTo(cx + rand(y + 2) * 14 - 7, finalBY + y + rand(y + 3) * 12 + 5);
                     }
                 }
                 ctx.stroke();
+                ctx.restore();
 
-                // Moss Patches
-                ctx.fillStyle = '#65a30d';
-                for (let y = 20; y < pbh - 20; y += 40) {
-                    if (Math.sin(y * 0.1 + seed) > 0.3) {
-                        ctx.beginPath(); ctx.arc(pbx + (pbw / 2), finalBY + y, 5, 0, Math.PI * 2); ctx.fill();
+                // === Vine WRAPPING AROUND the pipe (helix / spiral projection) ===
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                const pitch = 60 + rand(seed) * 30;
+                const phaseY = rand(seed + 2) * pitch;
+                const nTurns = Math.ceil((pbh + phaseY) / pitch) + 1;
+
+                ctx.lineWidth = 2.2;
+                ctx.strokeStyle = 'rgba(55, 108, 10, 0.92)';
+
+                for (let n = 0; n < nTurns; n++) {
+                    const y0 = n * pitch + phaseY;
+                    const y1 = y0 + pitch * 0.5;
+
+                    const cy0 = Math.max(0, y0);
+                    const cy1 = Math.min(pbh, y1);
+                    if (cy0 >= cy1 - 1) continue;
+
+                    const t0 = (cy0 - y0) / (y1 - y0);
+                    const t1 = (cy1 - y0) / (y1 - y0);
+
+                    // x: right edge (t=0) → left edge (t=1)
+                    const sx = pbx + pbw * (1 - t0);
+                    const ex = pbx + pbw * (1 - t1);
+                    const sy = finalBY + cy0;
+                    const ey = finalBY + cy1;
+
+                    // Random quadratic control point for organic bend
+                    // Control point deviates from the straight midpoint by a seeded amount
+                    const cmx = (sx + ex) * 0.5 + (rand(n * 3.1 + seed + 7) * 2 - 1) * pbw * 0.22;
+                    const cmy = (sy + ey) * 0.5 + (rand(n * 4.7 + seed + 8) * 2 - 1) * (cy1 - cy0) * 0.18;
+
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy);
+                    ctx.quadraticCurveTo(cmx, cmy, ex, ey);
+                    ctx.stroke();
+
+                    // Edge dot RIGHT
+                    if (t0 <= 0.05 && cy0 > 3) {
+                        ctx.beginPath();
+                        ctx.arc(pbx + pbw - 2, sy, 2.5, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(50, 100, 8, 0.85)';
+                        ctx.fill();
+                    }
+                    // Edge dot LEFT
+                    if (t1 >= 0.95 && cy1 < pbh - 3) {
+                        ctx.beginPath();
+                        ctx.arc(pbx + 2, ey, 2.5, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(50, 100, 8, 0.85)';
+                        ctx.fill();
+                    }
+
+                    // === Leaf at midpoint of segment (random size: tiny to large) ===
+                    const midY = (y0 + y1) * 0.5;
+                    if (midY > 8 && midY < pbh - 8 && rand(n * 6.7 + seed + 3) > 0.22) {
+                        const midX = pbx + pbw * 0.5;
+                        const side = n % 2 === 0 ? 1 : -1;
+                        const lAngle = -Math.PI * 0.25 + side * Math.PI * 0.5 + (rand(n + seed) * 0.5 - 0.25);
+
+                        // Size varies widely: 0.4 (tiny) to 1.8 (large)
+                        const sizeMult = 0.4 + rand(n * 2.3 + seed + 9) * 1.4;
+                        const lLen = (7 + rand(n + seed + 1) * 6) * sizeMult;
+                        const lWid = (2.5 + rand(n + seed + 2) * 2) * sizeMult;
+
+                        const gVal = 90 + Math.floor(rand(n + seed + 3) * 62);
+                        const rVal = 20 + Math.floor(rand(n + seed + 4) * 25);
+
+                        ctx.save();
+                        ctx.translate(midX, finalBY + midY);
+                        ctx.rotate(lAngle);
+                        ctx.fillStyle = `rgb(${rVal}, ${gVal}, 5)`;
+                        ctx.strokeStyle = `rgba(${Math.max(0, rVal - 8)}, ${Math.max(0, gVal - 28)}, 3, 0.7)`;
+                        ctx.lineWidth = Math.max(0.4, 0.6 * sizeMult);
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        ctx.quadraticCurveTo(lWid, -lLen * 0.38, 0, -lLen);
+                        ctx.quadraticCurveTo(-lWid, -lLen * 0.38, 0, 0);
+                        ctx.fill();
+                        ctx.stroke();
+                        ctx.restore();
                     }
                 }
+
+                ctx.restore();
+
+
+                // === Moss surface dots ===
+                ctx.save();
+                for (let y = 12; y < pbh - 12; y += 20) {
+                    if (rand(y * 1.4) > 0.58) {
+                        const mr = rand(y + 0.1) > 0.5 ? 3 : 4;
+                        const mx = pbx + rand(y * 2.3) * (pbw - mr * 2) + mr;
+                        const mg = 95 + Math.floor(rand(y) * 45);
+                        ctx.fillStyle = `rgba(35, ${mg}, 6, 0.75)`;
+                        ctx.beginPath();
+                        ctx.arc(mx, finalBY + y, mr, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+                ctx.restore();
+
             } else {
+                // === Rim cap: moss blobs + hanging leaves ===
+                ctx.save();
                 ctx.fillStyle = '#4d7c0f';
-                ctx.beginPath(); ctx.arc(pbx + 10, finalBY + 5, 5, 0, Math.PI * 2); ctx.fill();
+                for (let i = 0; i < 3; i++) {
+                    const ri = (seed + i * 37) % 100;
+                    const rx = pbx + pbw * (0.2 + i * 0.26) + (ri % 10) - 5;
+                    ctx.beginPath();
+                    ctx.arc(rx, finalBY + 5, 3 + (ri % 4), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // Hanging leaf strands from lower rim edge
+                ctx.strokeStyle = '#3a5c0a';
+                ctx.lineWidth = 1.2;
+                ctx.lineCap = 'round';
+                for (let i = 0; i < 4; i++) {
+                    const ri = rand(i + seed + 10);
+                    const hx = pbx + pbw * (0.12 + i * 0.22) + ri * 8;
+                    const hLen = 7 + rand(i + seed) * 9;
+                    ctx.beginPath();
+                    ctx.moveTo(hx, finalBY + pbh);
+                    ctx.quadraticCurveTo(
+                        hx + rand(i) * 7 - 3.5,
+                        finalBY + pbh + hLen * 0.55,
+                        hx + rand(i + 5) * 5 - 2.5,
+                        finalBY + pbh + hLen
+                    );
+                    ctx.stroke();
+                }
+                ctx.restore();
             }
         };
 

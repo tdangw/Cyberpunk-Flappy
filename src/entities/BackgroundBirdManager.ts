@@ -80,7 +80,7 @@ export class BackgroundBirdManager {
                 if (b.dashCooldown > 0) b.dashCooldown -= dtRatio;
                 if (b.dashCooldown <= 0 && Math.random() < 0.008) {
                     b.isDashing = true;
-                    // Longer dash for "Nitro" feel: 60 to 180 frames (1-3 seconds)
+                    // Longer dash for "Energy" feel: 60 to 180 frames (1-3 seconds)
                     b.dashTimer = 60 + Math.random() * 120;
                 }
             }
@@ -93,7 +93,7 @@ export class BackgroundBirdManager {
             b.vy += 0.25 * dtRatio;
             b.y += b.vy * dtRatio;
 
-            // AI Flap Logic (Disable frantic flapping during long nitro dashes)
+            // AI Flap Logic (Disable frantic flapping during long energy dashes)
             if (!b.isDashing && b.y > b.targetY + Math.random() * 30) {
                 b.vy = -4.5;
                 b.wingSpeed = 0.3;

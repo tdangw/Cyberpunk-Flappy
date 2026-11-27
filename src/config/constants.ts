@@ -156,6 +156,8 @@ export const ENERGY = {
     DRAIN_RATE: 1.5,
     RECHARGE_RATE: 0.15,
     STABILIZE_DURATION: 60,
+    MAX_CONTINUOUS_DASH: 100, // Maximum continuous dash distance in meters
+    COOLDOWN_DURATION: 10,    // Cooldown duration in seconds
 } as const;
 
 export const STORAGE_KEY = 'flappyCyberData';

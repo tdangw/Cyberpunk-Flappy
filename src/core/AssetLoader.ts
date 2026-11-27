@@ -6,7 +6,7 @@ export class AssetLoader {
   private static instance: AssetLoader;
   private assets: Map<string, HTMLImageElement> = new Map();
 
-  private constructor() {}
+  private constructor() { }
 
   static getInstance(): AssetLoader {
     if (!AssetLoader.instance) {
@@ -29,7 +29,6 @@ export class AssetLoader {
           resolve();
         };
         img.onerror = () => {
-          console.warn(`Failed to load asset: ${src}`);
           // Resolve anyway to avoid blocking the game for one missing asset
           resolve();
         };

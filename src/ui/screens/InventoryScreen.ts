@@ -53,19 +53,54 @@ export class InventoryScreen {
             this.renderInvSkinGrid(ownedSkins, gridEl);
             this.renderPagination(ownedSkins.length, paginationEl);
         } else {
+            const equippedId = this.ui.saveManager.getEquippedBoostId();
             const ownedBoosts = BOOSTS.filter(b => {
-                return b.id === 'nitro_default' || this.ui.saveManager.getBoostCount(b.id) > 0;
+                return b.id === 'energy_default' || b.id === equippedId || this.ui.saveManager.getBoostCount(b.id) > 0;
             });
             this.renderInvBoostGrid(ownedBoosts, gridEl);
             this.renderPagination(ownedBoosts.length, paginationEl);
         }
+
+        this.updateInventoryStats();
     }
 
     updateInventoryStats(): void {
-        const ownedCount = this.ui.saveManager.getOwnedSkins().length;
-        const totalSkins = this.ui.skinManager.getAllSkins().length;
+        const eggContainer = document.getElementById('inv-egg-container');
+        const featherContainer = document.getElementById('inv-feather-container');
+        const divider = document.getElementById('inv-feather-divider');
+        const statsContainer = document.getElementById('inv-stats-container');
+
+        const bal = document.getElementById('inv-balance');
+        const featherBal = document.getElementById('inv-feather-balance');
+
+        if (bal) bal.textContent = this.ui.saveManager.getEggs().toString();
+        if (featherBal) featherBal.textContent = this.ui.saveManager.getFeathers().toString();
+
+        if (this.currentTab === 'skins') {
+            if (eggContainer) eggContainer.style.display = 'none';
+            if (divider) divider.style.display = 'none';
+            if (featherContainer) featherContainer.style.display = 'inline';
+            if (statsContainer) statsContainer.style.display = 'flex';
+        } else {
+            if (eggContainer) eggContainer.style.display = 'inline';
+            if (divider) divider.style.display = 'none';
+            if (featherContainer) featherContainer.style.display = 'none';
+            if (statsContainer) statsContainer.style.display = 'none';
+        }
+
         const el = document.getElementById('inv-skins-count');
-        if (el) el.textContent = `${ownedCount}/${totalSkins} SKINS ARCHIVED`;
+        const totalEl = document.getElementById('inv-total-skins-count');
+        const totalContainer = document.getElementById('inv-total-skins-count-container');
+        const prefix = document.getElementById('inv-skins-prefix');
+
+        if (this.currentTab === 'skins') {
+            const ownedCount = this.ui.saveManager.getOwnedSkins().length;
+            const totalSkins = this.ui.skinManager.getAllSkins().length;
+            if (el) el.textContent = ownedCount.toString();
+            if (totalEl) totalEl.textContent = totalSkins.toString();
+            if (totalContainer) totalContainer.style.display = 'inline';
+            if (prefix) prefix.textContent = 'SKINS OWNED:';
+        }
     }
 
     private renderInvSkinGrid(ownedSkins: any[], gridEl: HTMLElement): void {
@@ -123,8 +158,9 @@ export class InventoryScreen {
 
             card.innerHTML = `
                 ${quantityBadge}
-                <div class="card-preview-box">
-                    <img src="${IconDrawer.getNitroIcon(boost.id)}" alt="icon" style="width: 45px; height: 45px;">
+                <div class="card-preview-box" style="position: relative; flex-direction: column;">
+                    <img src="${IconDrawer.getEnergyIcon(boost.id, 100)}" alt="icon" style="width: 70px; height: 70px; object-fit: contain;">
+                    <div style="font-size: 0.58rem; color: #888; text-transform: uppercase; margin-top: 2px;">${boost.capacity}m Capacity</div>
                 </div>
                 <div class="card-name">${boost.name}</div>
                 <button class="shop-card-btn activate ${isEquipped ? 'equipped' : 'can-activate'}" style="width: 100%">
@@ -152,7 +188,7 @@ export class InventoryScreen {
 
         this.ui.saveManager.setEquippedBoost(boost.id, boost.capacity);
         this.renderInventoryGrid();
-        this.ui.game.syncNitroToBird();
+        this.ui.game.syncEnergyToBird();
         this.ui.updateAllUI();
         this.ui.showCentralNotification(`${boost.name.toUpperCase()} EQUIPPED`, 'success');
     }

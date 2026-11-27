@@ -11,20 +11,22 @@ export class Bird implements BirdState {
     radius: number;
     rotation: number;
 
-    nitroRemaining: number;
-    nitroCapacity: number;
-    nitroType: string;
+    energyRemaining: number;
+    energyCapacity: number;
+    energyType: string;
     isDashing: boolean;
     isStunned: boolean;
     wingAngle: number;
     stabilizeTimer: number;
     invulnerableTimer: number;
+    dashCooldownTimer: number = 0; // In seconds
+    currentDashSequenceMeters: number = 0;
 
     private config: GameConfig;
     private onGameOver: () => void;
     private dashAwaitingMeters = 0;
     private stopRequested = false;
-    private nitroRechargeRate = 0; // m/s
+    private energyRechargeRate = 0; // m/s
     private pxToMeter = 50;
 
     constructor(config: GameConfig, onGameOver: () => void) {
@@ -34,10 +36,10 @@ export class Bird implements BirdState {
         this.radius = 16;
         this.rotation = 0;
 
-        this.nitroType = 'nitro_default';
-        this.nitroCapacity = 10;
-        this.nitroRemaining = 10;
-        this.nitroRechargeRate = 1.0;
+        this.energyType = 'energy_default';
+        this.energyCapacity = 10;
+        this.energyRemaining = 10;
+        this.energyRechargeRate = 1.0;
 
         this.isDashing = false;
         this.isStunned = false;
@@ -48,19 +50,23 @@ export class Bird implements BirdState {
         this.onGameOver = onGameOver;
     }
 
-    setNitroState(type: string, capacity: number, remaining: number, rechargeRate: number = 0): void {
-        this.nitroType = type;
-        this.nitroCapacity = capacity;
-        this.nitroRemaining = remaining;
-        this.nitroRechargeRate = rechargeRate;
+    setEnergyState(type: string, capacity: number, remaining: number, rechargeRate: number = 0): void {
+        this.energyType = type;
+        this.energyCapacity = capacity;
+        this.energyRemaining = remaining;
+        this.energyRechargeRate = rechargeRate;
     }
 
     get energy(): number {
-        return (this.nitroRemaining / this.nitroCapacity) * 100;
+        return (this.energyRemaining / this.energyCapacity) * 100;
     }
 
     update(dtRatio: number): void {
         if (this.invulnerableTimer > 0) this.invulnerableTimer -= 1 * dtRatio;
+        if (this.dashCooldownTimer > 0) {
+            this.dashCooldownTimer -= dtRatio / 60;
+            if (this.dashCooldownTimer < 0) this.dashCooldownTimer = 0;
+        }
 
         if (this.isDashing) {
             this.handleDashing(dtRatio);
@@ -77,9 +83,11 @@ export class Bird implements BirdState {
         const dashSpeed = this.config.speed * 2.5;
         const movedMeters = (dashSpeed * dtRatio) / this.pxToMeter;
 
-        if (this.nitroRemaining > 0 || this.dashAwaitingMeters > 0) {
-            const consumeMeters = Math.min(this.nitroRemaining > 0 ? this.nitroRemaining : this.dashAwaitingMeters, movedMeters);
-            if (this.nitroRemaining > 0) this.nitroRemaining -= consumeMeters;
+        if (this.energyRemaining > 0 || this.dashAwaitingMeters > 0) {
+            const consumeMeters = Math.min(this.energyRemaining > 0 ? this.energyRemaining : this.dashAwaitingMeters, movedMeters);
+            if (this.energyRemaining > 0) this.energyRemaining -= consumeMeters;
+
+            this.currentDashSequenceMeters += consumeMeters;
 
             if (this.dashAwaitingMeters > 0) {
                 this.dashAwaitingMeters -= movedMeters;
@@ -89,10 +97,11 @@ export class Bird implements BirdState {
             this.y += (CANVAS.HEIGHT / 2 - this.y) * 0.02 * dtRatio;
 
             // Stop condition:
-            const outOfEnergy = this.nitroRemaining <= 0 && this.dashAwaitingMeters <= 0;
+            const outOfEnergy = this.energyRemaining <= 0 && this.dashAwaitingMeters <= 0;
             const releasedAndBuffered = this.stopRequested && this.dashAwaitingMeters <= 0;
+            const reachedSequenceLimit = this.currentDashSequenceMeters >= ENERGY.MAX_CONTINUOUS_DASH;
 
-            if (outOfEnergy || releasedAndBuffered) {
+            if (outOfEnergy || releasedAndBuffered || reachedSequenceLimit) {
                 this.finishDash();
             }
         } else {
@@ -104,6 +113,8 @@ export class Bird implements BirdState {
         this.isDashing = false;
         this.stopRequested = false;
         this.dashAwaitingMeters = 0;
+        this.currentDashSequenceMeters = 0;
+        this.dashCooldownTimer = ENERGY.COOLDOWN_DURATION;
 
         // Anti-Drop Mechanism: Give a small upward pop to prevent falling instantly
         // This gives the player reaction time after a dash ends.
@@ -116,19 +127,19 @@ export class Bird implements BirdState {
         // INSTANT death if the dash stops exactly inside a pipe or hazard.
         this.invulnerableTimer = Math.max(12, ENERGY.STABILIZE_DURATION);
 
-        this.checkNitroFallback();
+        this.checkEnergyFallback();
     }
 
-    private checkNitroFallback(): void {
-        if (this.nitroType !== 'nitro_default' && this.nitroRemaining <= 0) {
+    private checkEnergyFallback(): void {
+        if (this.energyType !== 'energy_default' && this.energyRemaining <= 0) {
             // Signal the game to check for replenishment from inventory
-            window.dispatchEvent(new CustomEvent('nitroDepleted'));
+            window.dispatchEvent(new CustomEvent('energyDepleted'));
 
-            // Check if replenishment happened (nitroRemaining should be > 0 now if it did)
+            // Check if replenishment happened (energyRemaining should be > 0 now if it did)
             // We use a microtask or small delay to be safe, but since dispatchEvent is sync, 
             // the Game.ts listener should have already updated this.
-            if (this.nitroRemaining <= 0) {
-                this.setNitroState('nitro_default', 10, 0, 0.333);
+            if (this.energyRemaining <= 0) {
+                this.setEnergyState('energy_default', 10, 0, 0.333);
             }
         }
     }
@@ -141,9 +152,9 @@ export class Bird implements BirdState {
             // Removed speed = 0 here. Bird now falls normally during recovery.
         }
 
-        if (this.nitroRechargeRate > 0) {
-            const recharge = (this.nitroRechargeRate * dtRatio) / 60;
-            this.nitroRemaining = Math.min(this.nitroRemaining + recharge, this.nitroCapacity);
+        if (this.energyRechargeRate > 0) {
+            const recharge = (this.energyRechargeRate * dtRatio) / 60;
+            this.energyRemaining = Math.min(this.energyRemaining + recharge, this.energyCapacity);
         }
 
         // Apply constant physics
@@ -157,9 +168,9 @@ export class Bird implements BirdState {
     }
 
     startDash(): void {
-        if (!this.isDashing && this.nitroRemaining > 0) {
-            // Default Nitro requires > 20% to activate (anti-spam)
-            if (this.nitroType === 'nitro_default' && this.energy < 20) {
+        if (!this.isDashing && this.energyRemaining > 0 && this.dashCooldownTimer <= 0) {
+            // Default Energy requires > 20% to activate (anti-spam)
+            if (this.energyType === 'energy_default' && this.energy < 20) {
                 return;
             }
 
@@ -265,6 +276,12 @@ export class Bird implements BirdState {
         this.isDashing = false; this.isStunned = false; this.wingAngle = 0; this.stabilizeTimer = 0; this.invulnerableTimer = 0;
         this.dashAwaitingMeters = 0;
         this.stopRequested = false;
+        this.dashCooldownTimer = 0;
+        this.currentDashSequenceMeters = 0;
+    }
+
+    updateConfig(config: GameConfig): void {
+        this.config = config;
     }
 
     setConfig(config: GameConfig): void { this.config = config; }

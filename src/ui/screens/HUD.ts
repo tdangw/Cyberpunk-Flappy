@@ -5,7 +5,6 @@ import { MascotManager } from '../MascotManager';
 
 export class HUD {
   private ui: IUIManager;
-  private reviveTimer: any = null;
   private energyInterval: any = null;
   private splashInterval: any = null;
   private mascot: MascotManager | null = null;
@@ -23,9 +22,11 @@ export class HUD {
   }
 
   updateAllUI(): void {
-    const c = document.getElementById('total-coins');
+    const c = document.getElementById('total-eggs');
+    const f = document.getElementById('total-feathers');
     const s = document.getElementById('score');
-    if (c) c.textContent = this.ui.saveManager.getCoins().toString();
+    if (c) c.textContent = this.ui.saveManager.getEggs().toString();
+    if (f) f.textContent = this.ui.saveManager.getFeathers().toString();
     if (s) s.textContent = this.ui.game.getScore().toString();
     this.updateEnergyBar();
     this.updateShopBalance();
@@ -89,7 +90,7 @@ export class HUD {
 
   private updateShopBalance(): void {
     const bal = document.getElementById('shop-balance');
-    if (bal) bal.textContent = this.ui.saveManager.getCoins().toString();
+    if (bal) bal.textContent = this.ui.saveManager.getEggs().toString();
   }
 
   private updateControlUI(): void {
@@ -163,39 +164,93 @@ export class HUD {
   updateEnergyBar(): void {
     const fill = document.getElementById('energy-fill');
     const label = document.getElementById('energy-label');
-    const qtyEl = document.getElementById('nitro-qty');
+    const qtyEl = document.getElementById('energy-qty');
     const energyPct = this.ui.game.getEnergy();
+    const cooldown = this.ui.game.getDashCooldown();
 
-    if (fill) fill.style.width = `${energyPct}%`;
-    if (label) label.textContent = `NITRO (${energyPct.toFixed(1)}%)`;
+    if (fill) {
+      fill.style.width = `${energyPct}%`;
+      if (cooldown > 0) {
+        fill.style.backgroundColor = 'var(--neon-red)';
+      } else {
+        fill.style.backgroundColor = 'var(--neon-blue)';
+      }
+    }
+
+    if (label) {
+      if (cooldown > 0) {
+        label.textContent = `RESTING (${cooldown.toFixed(1)}s)`;
+        label.style.color = 'var(--neon-red)';
+      } else {
+        label.textContent = `ENERGY (${energyPct.toFixed(1)}%)`;
+        label.style.color = '';
+      }
+    }
 
     if (qtyEl) {
-      const qty = this.ui.game.getNitroQuantity();
+      const qty = this.ui.game.getEnergyQuantity();
       qtyEl.textContent = qty > 0 ? `x${qty}` : '';
       qtyEl.style.display = qty > 0 ? 'block' : 'none';
+    }
+
+    const dashBtn = document.getElementById('dash-btn');
+    const dashBtnContainer = document.getElementById('dash-btn-container');
+    if (dashBtn) {
+      if (cooldown > 0) {
+        dashBtn.classList.add('on-cooldown');
+        dashBtn.setAttribute('disabled', 'true');
+        dashBtnContainer?.classList.add('on-cooldown');
+      } else {
+        dashBtn.classList.remove('on-cooldown');
+        dashBtn.removeAttribute('disabled');
+        dashBtnContainer?.classList.remove('on-cooldown');
+      }
+    }
+  }
+
+  showContinueScreen(canAdRevive: boolean, canQuickRevive: boolean, cost: number): void {
+    const screen = document.getElementById('continue-screen');
+    const adBtn = document.getElementById('continueAdBtn');
+    const eggBtn = document.getElementById('continueEggBtn');
+    const costEl = document.getElementById('continue-egg-cost');
+
+    if (screen) {
+      screen.style.display = 'flex';
+      screen.classList.remove('animating');
+      void (screen as any).offsetWidth; // Force reflow
+      screen.classList.add('animating');
+    }
+    if (adBtn) adBtn.style.display = canAdRevive ? 'flex' : 'none';
+    if (eggBtn) eggBtn.style.display = canQuickRevive ? 'flex' : 'none';
+    if (costEl) costEl.textContent = cost.toString();
+  }
+
+  hideContinueScreen(): void {
+    const screen = document.getElementById('continue-screen');
+    if (screen) {
+      screen.style.display = 'none';
+      screen.classList.remove('animating');
     }
   }
 
   showGameOver(
     score: number,
-    coins: number,
+    eggs: number,
     isClassic: boolean = false,
-    bestDist: number = 0,
-    canAdRevive: boolean = false,
-    canQuickRevive: boolean = false
+    bestDist: number = 0
   ): void {
     this.ui.audioManager.play('gameover');
     const msg = document.getElementById('message');
     const s = document.getElementById('finalScore');
     const b = document.getElementById('finalBest');
-    const c = document.getElementById('finalCoins');
+    const c = document.getElementById('finalEggs');
     const distRow = document.getElementById('distance-row');
     const d = document.getElementById('finalDist');
 
     if (s) s.textContent = score.toString();
     if (b)
       b.textContent = this.ui.saveManager.getHighScore(isClassic).toString();
-    if (c) c.textContent = coins.toString();
+    if (c) c.textContent = eggs.toString();
 
     if (distRow) {
       if (isClassic) {
@@ -206,14 +261,6 @@ export class HUD {
       }
     }
 
-    const reviveBtn = document.getElementById('reviveBtn');
-    const reviveAdBtn = document.getElementById('reviveAdBtn');
-    if (reviveBtn && reviveAdBtn) {
-      reviveBtn.style.display = canQuickRevive ? 'flex' : 'none';
-      reviveAdBtn.style.display = canAdRevive ? 'flex' : 'none';
-      if (canQuickRevive || canAdRevive) this.startReviveTimer();
-    }
-
     if (msg) msg.style.display = 'flex';
     this.updateAllUI();
   }
@@ -221,31 +268,6 @@ export class HUD {
   hideGameOver(): void {
     const msg = document.getElementById('message');
     if (msg) msg.style.display = 'none';
-    this.stopReviveTimer();
-  }
-
-  private startReviveTimer(): void {
-    this.stopReviveTimer();
-    const reviveBtn = document.getElementById('reviveBtn');
-    if (!reviveBtn) return;
-    reviveBtn.classList.remove('revive-expired', 'timer-active');
-    void (reviveBtn as HTMLElement).offsetHeight;
-    setTimeout(() => reviveBtn.classList.add('timer-active'), 20);
-    this.reviveTimer = setTimeout(() => {
-      if (reviveBtn.classList.contains('timer-active')) {
-        reviveBtn.classList.add('revive-expired');
-        reviveBtn.classList.remove('timer-active');
-      }
-    }, 5020);
-  }
-
-  stopReviveTimer(): void {
-    if (this.reviveTimer) {
-      clearTimeout(this.reviveTimer);
-      this.reviveTimer = null;
-    }
-    const reviveBtn = document.getElementById('reviveBtn');
-    if (reviveBtn) reviveBtn.classList.remove('timer-active', 'revive-expired');
   }
 
   showSplashScreen(): void {
@@ -336,11 +358,28 @@ export class HUD {
     }
   }
 
-  showBonus(): void {
+  showBonus(title: string = 'PHASE REWARD', amount: string = '+10 EGGS', special?: string): void {
     const popup = document.getElementById('bonus-notification');
-    if (popup) {
+    const titleEl = popup?.querySelector('.bonus-title');
+    const amountEl = popup?.querySelector('.bonus-amount');
+    const specialEl = document.getElementById('speed-up-msg');
+
+    if (popup && titleEl && amountEl) {
+      titleEl.textContent = title;
+      amountEl.textContent = amount;
       popup.classList.add('active');
-      setTimeout(() => popup.classList.remove('active'), 2500);
+
+      setTimeout(() => {
+        popup.classList.remove('active');
+
+        // Show special AFTER popup hides
+        if (special && specialEl) {
+          specialEl.textContent = special;
+          specialEl.classList.add('active');
+          // Hide it after its dash animation (1.8s)
+          setTimeout(() => specialEl.classList.remove('active'), 1800);
+        }
+      }, 2500);
     }
   }
 
@@ -416,15 +455,19 @@ export class HUD {
       }
     });
 
-    const reviveCostTag = document.getElementById('revive-cost-tag');
-    if (reviveCostTag) {
-      reviveCostTag.innerHTML = `3 <img src="${IconDrawer.getCoinIcon(30)}" style="width: 1.2rem; height: 1.2rem; vertical-align: middle; margin-left: 4px; filter: drop-shadow(0 0 5px #ffd700);">`;
-    }
 
-    const coinIcon = document.querySelector('.coin-icon');
-    if (coinIcon) {
-      coinIcon.innerHTML = `<img src="${IconDrawer.getCoinIcon(40)}" style="width: 1.5rem; height: 1.5rem; vertical-align: middle; filter: drop-shadow(0 0 8px #ffd700);">`;
-    }
+    document.querySelectorAll('.egg-icon').forEach(icon => {
+      icon.innerHTML = `<img src="${IconDrawer.getEggIcon(40)}" style="width: 1.5rem; height: 1.5rem; vertical-align: middle;">`;
+    });
+
+    document.querySelectorAll('.feather-icon').forEach(icon => {
+      icon.innerHTML = `<img src="${IconDrawer.getFeatherIcon(40)}" style="width: 1.5rem; height: 1.5rem; vertical-align: middle;">`;
+    });
+
+    // New Icons for Continue & Game Over
+    setIcon('continue-ad-icon', 'ad');
+    setIcon('continue-egg-icon', 'egg');
+    setIcon('retry-icon', 'retry');
 
     this.setupTooltips();
   }
@@ -488,6 +531,5 @@ export class HUD {
       clearInterval(this.splashInterval);
       this.splashInterval = null;
     }
-    this.stopReviveTimer();
   }
 }

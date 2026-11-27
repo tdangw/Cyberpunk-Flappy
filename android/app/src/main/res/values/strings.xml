@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cyberpunk Flappy</string>
+    <string name="title_activity_main">Cyberpunk Flappy</string>
+    <string name="package_name">com.cyberpunk.flappy</string>
+    <string name="custom_url_scheme">com.cyberpunk.flappy</string>
+</resources>

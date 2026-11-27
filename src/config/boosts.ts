@@ -5,72 +5,86 @@ export interface BoostDefinition {
     description: string;
     capacity: number; // in meters
     price: number;
-    rechargeRate?: number; // meters per second (only for default)
+    rechargeRate?: number; // meters per second (only for level 0)
 }
 
 export const BOOSTS: BoostDefinition[] = [
     {
-        id: 'nitro_default',
-        name: 'Standard Nitro',
+        id: 'energy_default',
+        name: 'Energy C-0',
         description: 'Auto-recharging cell. 10m max, 30s recovery.',
         capacity: 10,
         price: 0,
         rechargeRate: 0.333
     },
     {
-        id: 'nitro_basic',
-        name: 'Flux Cell',
-        description: 'Standard energy cell. 30m total dash.',
+        id: 'energy_lvl_1',
+        name: 'Energy C-1',
+        description: 'Pure Flux core. 30m total dash.',
         capacity: 30,
-        price: 13
+        price: 40, // ~13 * 3
     },
     {
-        id: 'nitro_advanced',
-        name: 'Vanguard Core',
-        description: 'Military grade energy. 80m total dash.',
+        id: 'energy_lvl_2',
+        name: 'Energy C-2',
+        description: 'Verdant pulse cell. 80m total dash.',
         capacity: 80,
-        price: 30
+        price: 90, // 30 * 3
     },
     {
-        id: 'nitro_premium',
-        name: 'Nebula Array',
-        description: 'Quantum storage unit. 150m total dash.',
+        id: 'energy_lvl_3',
+        name: 'Energy C-3',
+        description: 'Deep Blue capacitor. 150m total dash.',
         capacity: 150,
-        price: 50
+        price: 150, // 50 * 3
     },
     {
-        id: 'nitro_super',
-        name: 'Infinity Drive',
-        description: 'Infinite flow battery. 300m total dash.',
+        id: 'energy_lvl_4',
+        name: 'Energy C-4',
+        description: 'Violet surge drive. 300m total dash.',
         capacity: 300,
-        price: 88
+        price: 265, // ~88 * 3
     },
     {
-        id: 'nitro_ultra',
-        name: 'Titan Tank',
-        description: 'Heavy duty energy storage. 500m total dash.',
+        id: 'energy_lvl_5',
+        name: 'Energy C-5',
+        description: 'Solar Flare battery. 500m total dash.',
         capacity: 500,
-        price: 138
+        price: 420, // ~138 * 3
     },
     {
-        id: 'nitro_quantum',
-        name: 'Quasar Core',
-        description: 'Atomic scale compression. 800m total dash.',
+        id: 'energy_lvl_6',
+        name: 'Energy C-6',
+        description: 'Ruby Laser cell. 800m total dash.',
         capacity: 800,
-        price: 200
+        price: 600, // 200 * 3
     },
     {
-        id: 'nitro_hyper',
-        name: 'Godspeed Drive',
-        description: 'Experimental super-cell. 1200m total dash.',
+        id: 'energy_lvl_7',
+        name: 'Energy C-7',
+        description: 'Golden Star core. 1200m total dash.',
         capacity: 1200,
-        price: 275
+        price: 825, // 275 * 3
     },
     {
-        id: 'nitro_omega',
-        name: 'Omega Core',
-        description: 'ULTIMATE energy singularity. 2000m total dash.',
+        id: 'energy_lvl_8',
+        name: 'Energy C-8',
+        description: 'Cyan Abyss engine. 2000m total dash.',
         capacity: 2000,
-        price: 500
+        price: 1500, // 500 * 3
+    },
+    {
+        id: 'energy_lvl_9',
+        name: 'Energy C-9',
+        description: 'Void Matter storage. 3500m total dash.',
+        capacity: 3500,
+        price: 3000,
+    },
+    {
+        id: 'energy_lvl_10',
+        name: 'Energy C-10',
+        description: 'Prismatic Singularity. 5000m total dash.',
+        capacity: 5000,
+        price: 6000,
     }
 ];

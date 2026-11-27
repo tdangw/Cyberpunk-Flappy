@@ -58,19 +58,25 @@ export class Renderer {
             };
             img.onerror = () => {
                 // Silently fail if image doesn't exist yet, it will use procedurals
-                console.log(`Dynamic background for ${mapData.id} not found: ${mapData.src}`);
             };
         });
     }
 
-    setTheme(stage: StageDefinition, mapId: string): void {
+    setTheme(stage: StageDefinition, mapId: string, weatherOverride: string = 'normal'): void {
         const map = MAPS.find(m => m.id === mapId) || MAPS[0];
+
+        // Map Weather Logic
+        let decorations = stage.decorations;
+        if (weatherOverride === 'heavy_rain') decorations = 'storm';
+        else if (weatherOverride === 'light_rain') decorations = 'rain';
+        else if (weatherOverride === 'gloomy') decorations = 'overcast'; // New pseudo-weather
 
         this.currentTheme = {
             ...stage,
+            decorations,
             mapId: map.id,
             bgm: map.bgm,
-            isDark: !!map.isDark,
+            isDark: !!map.isDark || weatherOverride === 'gloomy',
             theme: `${map.name} - Infinite`
         };
     }
@@ -92,6 +98,9 @@ export class Renderer {
         if (mapId === 'forge') skyTop = '#050a1e'; // Deep Cosmic Blue
         if (mapId === 'jungle') skyTop = '#022c22'; // Deep Forest Green
         if (mapId === 'ocean') skyTop = '#f0f9ff'; // Pale blue
+
+        // Sunny map should not be pitch black even when gloomy
+        if (mapId === 'sunny' && isDark) skyTop = '#4b5563';
 
         // Simplified Sky for Classic
         if (isClassicMode) {
@@ -140,16 +149,27 @@ export class Renderer {
         switch (dec) {
             case 'rain':
             case 'rain-forest':
-                this.weatherSystem.drawRain(frames, true);
+                this.weatherSystem.drawRain(frames, 'light', true);
                 break;
             case 'storm':
                 this.weatherSystem.drawStorm(frames, true);
                 break;
+            case 'overcast':
+                // Just use heavy sky coloring (handled in sky gradient), 
+                // but we can add a very light drizzle if desired.
+                this.weatherSystem.drawRain(frames, 'light', false); // Start fading in case of rain later
+                break;
             case 'smoke':
-                if (mapId === 'volcano') this.weatherSystem.drawSmoke(frames);
+                // Only draw if not using image background (which handles its own smoke)
+                if (mapId === 'volcano' && !this.mapImages.has(mapId)) {
+                    this.weatherSystem.drawSmoke(frames);
+                }
                 break;
             case 'ash':
-                if (mapId === 'volcano') this.weatherSystem.drawAsh(frames);
+                // Only draw if not using image background (which handles its own ash)
+                if (mapId === 'volcano' && !this.mapImages.has(mapId)) {
+                    this.weatherSystem.drawAsh(frames);
+                }
                 break;
             case 'cosmic_nebula':
                 this.weatherSystem.drawCosmicNebula(frames);
@@ -159,18 +179,20 @@ export class Renderer {
                 this.weatherSystem.drawShootingStars(frames);
                 break;
             case 'sun_rays':
-                this.weatherSystem.drawSun(frames);
-                if (isSunny) this.weatherSystem.drawClouds(distanceTraveled, true);
+                if (!isDark) {
+                    this.weatherSystem.drawSun(frames, isSunny);
+                    if (isSunny) this.weatherSystem.drawClouds(distanceTraveled, true);
+                }
                 break;
             case 'clouds':
             case 'highlands':
-                if (isSunny) this.weatherSystem.drawClouds(distanceTraveled, true);
+                if (isSunny && !isDark) this.weatherSystem.drawClouds(distanceTraveled, true);
                 break;
         }
 
         // Always fade out rain if not active
-        if (dec !== 'rain' && dec !== 'rain-forest' && dec !== 'storm') {
-            this.weatherSystem.drawRain(frames, false);
+        if (dec !== 'rain' && dec !== 'rain-forest' && dec !== 'storm' && dec !== 'overcast') {
+            this.weatherSystem.drawRain(frames, 'light', false);
         }
     }
 
@@ -227,7 +249,15 @@ export class Renderer {
                 ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.05)';
                 for (let wy = cityY - h + 10; wy < cityY - 10; wy += 20) {
                     for (let wx = wrappedX + 10; wx < wrappedX + w - 10; wx += 15) {
-                        if (Math.random() > 0.4) ctx.fillRect(wx, wy, 8, 12);
+                        // FIX 'ĐÈN CHỚP' (FLASHING LIGHTS) BUG:
+                        // Use building index (i) and relative position (wx - wrappedX) for the seed.
+                        // NEVER use global 'wx' for random seeds, as it changes every frame during scrolling, 
+                        // causing intense strobe/flickering effects!
+                        const localX = wx - wrappedX;
+                        const seed = Math.sin(i * 123.4 + localX * 45.6 + wy * 7.89) * 10000;
+                        if (seed - Math.floor(seed) > 0.4) {
+                            ctx.fillRect(wx, wy, 8, 12);
+                        }
                     }
                 }
             }
@@ -666,10 +696,50 @@ export class Renderer {
     private drawVolcanoRock(timeMs: number) {
         const ctx = this.ctx;
 
-        // Anti-gravity rock shard (SCALED UP)
+        // 0. Lava Chain (Connect rock to the left wall/edge)
+        const chainXStart = -300; // Far enough left to be off-screen start
+        const chainYStart = -10;
+        const rockX = -45;
+        const rockY = 10;
+
+        ctx.save();
+        ctx.strokeStyle = '#292524'; // Stone 800
+        ctx.lineWidth = 4;
+        ctx.setLineDash([]); // Reset to solid
+
+        // Main chain line
+        ctx.beginPath();
+        ctx.moveTo(chainXStart, chainYStart);
+        ctx.lineTo(rockX, rockY);
+        ctx.stroke();
+
+        // Draw chain links with intermittent glow
+        const linkCount = 8;
+        const pulse = 0.5 + Math.sin(timeMs / 400) * 0.5;
+
+        for (let i = 0; i < linkCount; i++) {
+            const p = i / (linkCount - 1);
+            const lx = chainXStart + (rockX - chainXStart) * p;
+            const ly = chainYStart + (rockY - chainYStart) * p;
+
+            ctx.fillStyle = '#1c1917';
+            ctx.beginPath();
+            ctx.ellipse(lx, ly, 6, 3, Math.atan2(rockY - chainYStart, rockX - chainXStart), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Link glow (lava residue)
+            if (i % 2 === 0) {
+                ctx.fillStyle = `rgba(239, 68, 68, ${pulse * 0.8})`;
+                ctx.beginPath();
+                ctx.arc(lx, ly, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
+
+        // 1. Anti-gravity rock shard (SCALED UP)
         ctx.fillStyle = '#1c1917'; // Stone 900
-        ctx.shadowColor = '#ef4444'; // Red glow
-        ctx.shadowBlur = 15;
 
         // Larger jagged shape
         ctx.beginPath();
@@ -683,10 +753,8 @@ export class Renderer {
         ctx.fill();
 
         // Lava glow vein inside the rock
-        const pulse = 0.5 + Math.sin(timeMs / 400) * 0.5;
         ctx.strokeStyle = `rgba(239, 68, 68, ${pulse})`;
         ctx.lineWidth = 2;
-        ctx.shadowBlur = 5;
 
         ctx.beginPath();
         ctx.moveTo(-35, 10);
@@ -863,8 +931,8 @@ export class Renderer {
         }
 
         // Apply map-specific atmospheric overlays
-        if (mapId === 'jungle') {
-            this.weatherSystem.applySunRays(frames);
+        if (mapId === 'jungle' && !this.currentTheme.isDark) {
+            this.weatherSystem.applySunRays(frames, true); // Always static for performance & requested look
         } else if (mapId === 'volcano') {
             this.weatherSystem.drawSmoke(frames);
         } else if (mapId === 'ocean') {

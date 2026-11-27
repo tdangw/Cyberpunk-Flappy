@@ -24,7 +24,7 @@ import {
     drawAetherDragon
 } from '../renderers/SkinDrawers';
 
-const DISTINCT_COLORS = ['#ff00ff', '#00ffaa', '#00aaff', '#ffaa00', '#ff3333']; // Pink, Emerald, Sapphire, Amber, Ruby
+const DISTINCT_COLORS = ['#00ffaa', '#ff00ff', '#00aaff', '#ffaa00', '#ff3333']; // Emerald (Green), Pink, Sapphire, Amber, Ruby
 
 export const SKINS: SkinDefinition[] = [
     ...createVariations('sphere', 'Neon Sphere', 'Standard magnetic containment unit with eyes and energy core.', ['Balanced'], DISTINCT_COLORS, drawSphere, 500),

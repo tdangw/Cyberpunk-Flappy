@@ -3,26 +3,27 @@ import { Bird } from '../entities/Bird';
 import { SaveManager } from '../managers/SaveManager';
 import { AudioManager } from '../managers/AudioManager';
 import { ParticleSystem } from '../entities/ParticleSystem';
-import type { GameConfig, Pipe, Coin, GroundEnemy } from '../types';
+import type { GameConfig, Pipe, Egg, GroundEnemy } from '../types';
 import { COLORS } from '../config/constants';
 
 interface CollisionContext {
   bird: Bird;
   pipes: Pipe[];
-  coins: Coin[];
+  eggs: Egg[];
   enemies: GroundEnemy[];
   saveManager: SaveManager;
   audioManager: AudioManager;
   particleSystem: ParticleSystem;
   config: GameConfig;
   score: number;
-  sessionCoins: number;
+  sessionEggs: number;
+  sessionFeathers: number;
   isClassicMode: boolean;
   state: string; // 'PLAYING', etc.
   triggerDying: () => void;
-  updateScoreUI: () => void;
-  updateCoinUI: () => void;
-  createScorePopup: (x: number, y: number, text: string) => void;
+  updateScoreUI: (score: number) => void;
+  updateEggUI: (eggs: number, feathers: number) => void;
+  createScorePopup: (x: number, y: number, text: string, color?: string) => void;
   onPipeCollision: (pipe: Pipe, x: number, y: number, side: 'left' | 'right' | 'top' | 'bottom') => void;
 }
 
@@ -31,10 +32,11 @@ export class CollisionSystem {
 
   public checkCollisions(ctx: CollisionContext): {
     score: number;
-    sessionCoins: number;
+    sessionEggs: number;
+    sessionFeathers: number;
   } {
-    const { bird, pipes, coins, enemies, config } = ctx;
-    let { score, sessionCoins } = ctx;
+    const { bird, pipes, eggs, enemies, config } = ctx;
+    let { score, sessionEggs, sessionFeathers } = ctx;
 
     const birdRect = {
       t: bird.y - bird.radius * 0.6,
@@ -90,32 +92,46 @@ export class CollisionSystem {
       }
 
       // Score Pass Logic
-      if (!pipe.passed && bird.x > pipe.x + pipe.w) {
+      // Check when bird reaches the center of the pipe instead of the end
+      if (!pipe.passed && bird.x > pipe.x + pipe.w / 2) {
         pipe.passed = true;
         score++;
-        ctx.updateScoreUI();
+        ctx.updateScoreUI(score);
       }
     }
 
-    // 2. Coins
-    for (let i = 0; i < coins.length; i++) {
-      const coin = coins[i];
+    // 2. Eggs
+    for (let i = 0; i < eggs.length; i++) {
+      const egg = eggs[i];
       // Simple AABB optimization
       if (
-        bird.x + bird.radius + 5 < coin.x - coin.r ||
-        bird.x - bird.radius - 5 > coin.x + coin.r
+        bird.x + bird.radius + 5 < egg.x - egg.r ||
+        bird.x - bird.radius - 5 > egg.x + egg.r
       )
         continue;
 
-      const dx = bird.x - coin.x;
-      const dy = bird.y - coin.y;
-      if (dx * dx + dy * dy < (bird.radius + coin.r + 5) ** 2) {
-        coin.collected = true;
-        sessionCoins++;
-        ctx.saveManager.addCoins(1);
-        ctx.audioManager.play('coin');
-        ctx.updateCoinUI();
-        ctx.particleSystem.emit(coin.x, coin.y, 8, COLORS.NEON_GOLD);
+      const dx = bird.x - egg.x;
+      const dy = bird.y - egg.y;
+      if (dx * dx + dy * dy < (bird.radius + egg.r + 5) ** 2) {
+        egg.collected = true;
+
+        if (egg.isFeather) {
+          sessionFeathers += 1;
+          ctx.saveManager.addFeathers(1);
+          ctx.audioManager.play('egg');
+          ctx.updateEggUI(sessionEggs, sessionFeathers);
+          ctx.particleSystem.emit(egg.x, egg.y, 8, '#fbbf24');
+          ctx.createScorePopup(egg.x, egg.y, '+1', '#fbbf24');
+        } else {
+          const addedValue = egg.isBag ? (egg.bagValue || 2) : 1;
+
+          sessionEggs += addedValue;
+          ctx.saveManager.addEggs(addedValue);
+          ctx.audioManager.play('egg');
+          ctx.updateEggUI(sessionEggs, sessionFeathers);
+          ctx.particleSystem.emit(egg.x, egg.y, addedValue > 1 ? 16 : 8, COLORS.NEON_GOLD);
+          ctx.createScorePopup(egg.x, egg.y, `+${addedValue}`);
+        }
       }
     }
 
@@ -143,25 +159,29 @@ export class CollisionSystem {
         const hitTopPart = birdRect.b < enemy.y + enemy.h * 0.8;
 
         if (isNotJumpingUp && hitTopPart) {
-          (enemy as any).dying = true;
-
-          if (enemy.type === 'bullet') {
-            (enemy as any).vy = -5;
+          if (enemy.type === 'dart_bullet' || enemy.type === 'shell') {
+            (enemy as any).dying = true;
+            (enemy as any).vy = enemy.type === 'dart_bullet' ? -5 : -3;
             enemy.crawlingSpeed = 0;
-            score += 5;
-            ctx.createScorePopup(enemy.x, enemy.y, '+5');
-            ctx.audioManager.play('coin');
-          } else {
+            sessionEggs += 1;
+            ctx.saveManager.addEggs(1);
+            ctx.createScorePopup(enemy.x, enemy.y, '+1');
+            ctx.audioManager.play('egg');
+            ctx.updateEggUI(sessionEggs, sessionFeathers);
+          } else if (enemy.type === 'shroomy') {
             const originalH = enemy.h;
+            (enemy as any).isSquashed = true;
             enemy.scaleY = 0.2;
             enemy.y += originalH * 0.4;
             enemy.crawlingSpeed = 0;
             setTimeout(() => {
               enemy.dead = true;
-            }, 400);
-            score += 2;
-            ctx.createScorePopup(enemy.x, enemy.y, '+2');
-            ctx.audioManager.play('coin');
+            }, 600);
+            sessionEggs += 1;
+            ctx.saveManager.addEggs(1);
+            ctx.createScorePopup(enemy.x, enemy.y, '+1');
+            ctx.audioManager.play('egg');
+            ctx.updateEggUI(sessionEggs, sessionFeathers);
           }
 
           bird.extendInvulnerability(60);
@@ -184,6 +204,6 @@ export class CollisionSystem {
       }
     }
 
-    return { score, sessionCoins };
+    return { score, sessionEggs, sessionFeathers };
   }
 }

@@ -101,8 +101,8 @@ export class StartScreen {
         modes.forEach(modeBtn => {
             const mode = modeBtn.getAttribute('data-mode') || 'advance';
             const description = mode === 'classic'
-                ? "CLASSIC MODE: Pure skill. No nitro, no shops, standard physics."
-                : "ADVANCE MODE: Full experience. Nitro, skins, and sectors.";
+                ? "CLASSIC MODE: Pure skill. No energy, no shops, standard physics."
+                : "ADVANCE MODE: Full experience. Energy, skins, and sectors.";
 
             const signal = this.ui.getSignal();
             modeBtn.addEventListener('mouseenter', (e) => this.ui.showTooltip(description, e.clientX, e.clientY), { signal });

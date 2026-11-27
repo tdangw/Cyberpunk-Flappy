@@ -2,7 +2,7 @@ import type { GameState as GameStateType, GameConfig } from '../types';
 import { DEFAULT_CONFIG, CANVAS, COLORS, MAPS } from '../config/constants';
 import { Bird } from '../entities/Bird';
 import { PipeManager } from '../entities/PipeManager';
-import { CoinManager } from '../entities/CoinManager';
+import { EggManager } from '../entities/EggManager';
 import { EnemyManager } from '../entities/EnemyManager';
 import { ParticleSystem } from '../entities/ParticleSystem';
 import { SkinManager } from '../managers/SkinManager';
@@ -15,6 +15,7 @@ import { BOOSTS } from '../config/boosts';
 import { GroundDecorationManager } from '../entities/GroundDecorationManager';
 import { BackgroundBirdManager } from '../entities/BackgroundBirdManager';
 import { CollisionSystem } from '../systems/CollisionSystem';
+import type { WeatherType } from '../types';
 
 /**
  * Main Game class - orchestrates all game systems
@@ -26,16 +27,21 @@ export class Game {
     private state: GameStateType = 'SPLASH';
     private frames = 0;
     private score = 0;
-    private sessionCoins = 0;
+    private sessionEggs = 0;
+    private sessionFeathers = 0;
     private lastThemeName = '';
-    private startMapIndex = 5; // Default to Sunny Highlands as requested
+    private lastPhaseKm = 0;
+    private startMapIndex = 5;
     private distanceTraveled = 0;
     private isClassicMode = false;
+
+    private currentWeather: WeatherType = 'normal';
+    private weatherTimer = 30000; // Start first re-roll in 30s
 
     private config: GameConfig;
     private bird: Bird;
     private pipeManager: PipeManager;
-    private coinManager: CoinManager;
+    private eggManager: EggManager;
     private enemyManager: EnemyManager;
     private particleSystem: ParticleSystem;
     private groundDecorationManager: GroundDecorationManager;
@@ -52,8 +58,8 @@ export class Game {
     private screenShake = 0;
     private lastTime = 0;
     private isSafeResuming = false;
-    private adReviveUsed = false;
     private paidReviveCount = 0;
+    private awardedMilestones: Set<number> = new Set();
     // Perf metrics
     private fps = 60;
     private frameCount = 0;
@@ -81,9 +87,9 @@ export class Game {
 
         this.bird = new Bird(this.config, () => this.handleGroundCollision());
 
-        this.coinManager = new CoinManager(this.config);
+        this.eggManager = new EggManager(this.config);
         this.enemyManager = new EnemyManager();
-        this.pipeManager = new PipeManager(this.config, this.coinManager, this.enemyManager);
+        this.pipeManager = new PipeManager(this.config, this.eggManager, this.enemyManager);
 
         this.particleSystem = new ParticleSystem();
         this.groundDecorationManager = new GroundDecorationManager();
@@ -107,21 +113,20 @@ export class Game {
             this.audioManager.play('jump'); // Play bounce sound for stomp
             this.particleSystem.emit(e.detail.x, e.detail.y, 15, COLORS.NEON_GOLD);
         }, { signal });
-        this.setupNitroEvents();
-        this.syncNitroToBird();
+        this.setupEnergyEvents();
+        this.syncEnergyToBird();
 
         // Initialize Map Theme immediately
         this.setStartMap(this.startMapIndex);
 
         this.audioManager.playBGM();
-        this.groundDecorationManager.reset(CANVAS.WIDTH, CANVAS.HEIGHT, CANVAS.GROUND_HEIGHT);
         this.start();
     }
 
-    private setupNitroEvents(): void {
-        window.addEventListener('nitroDepleted', () => {
+    private setupEnergyEvents(): void {
+        window.addEventListener('energyDepleted', () => {
             const boostId = this.saveManager.getEquippedBoostId();
-            if (boostId !== 'nitro_default') {
+            if (boostId !== 'energy_default') {
                 const count = this.saveManager.getBoostCount(boostId);
                 if (count > 0) {
                     // Replenish: use one from inventory and refill the bird's tank
@@ -130,26 +135,26 @@ export class Game {
                     const boostDef = BOOSTS.find(b => b.id === boostId);
                     if (boostDef) {
                         this.saveManager.setEquippedBoost(boostId, boostDef.capacity);
-                        this.syncNitroToBird();
+                        this.syncEnergyToBird();
                         return; // Successfully replenished
                     }
                 }
             }
 
             // Fallback to default if no boosters left or using default
-            this.saveManager.setEquippedBoost('nitro_default', 10);
-            this.syncNitroToBird();
-            this.updateCoinUI();
+            this.saveManager.setEquippedBoost('energy_default', 10);
+            this.syncEnergyToBird();
+            this.updateEggUI();
         }, { signal: this.abortController.signal });
     }
 
-    public syncNitroToBird(): void {
+    public syncEnergyToBird(): void {
         const boostId = this.saveManager.getEquippedBoostId();
         const remaining = this.saveManager.getBoostRemaining();
 
         // Find boost details
         const boostDef = BOOSTS.find(b => b.id === boostId) || BOOSTS[0];
-        this.bird.setNitroState(
+        this.bird.setEnergyState(
             boostDef.id,
             boostDef.capacity,
             remaining,
@@ -175,9 +180,7 @@ export class Game {
             docEl.msRequestFullscreen;
 
         if (request) {
-            request.call(docEl).catch((err: any) => {
-                console.warn('Fullscreen request failed:', err);
-            });
+            request.call(docEl).catch(() => { });
         }
     }
 
@@ -316,6 +319,7 @@ export class Game {
         if (this.screenShake > 0) this.screenShake--;
 
         if (this.state === 'PLAYING') {
+            this.updateWeather(safeDt);
             this.bird.update(dtRatio);
             const speed = this.bird.isDashing ? this.config.speed * 2.5 : this.config.speed;
 
@@ -324,9 +328,9 @@ export class Game {
             const moveStep = speed * dtRatio;
             this.distanceTraveled += moveStep;
 
-            // Update pipes with Coin Spawn Flag (Disable coins if classic mode)
+            // Update pipes with Egg Spawn Flag (Disable eggs if classic mode)
             this.pipeManager.update(speed, dtRatio, this.isClassicMode, this.score);
-            this.coinManager.update(speed, dtRatio, this.pipeManager.getPipes(), this.state === 'PLAYING' && !this.isClassicMode);
+            this.eggManager.update(speed, dtRatio, this.pipeManager.getPipes(), this.state === 'PLAYING' && !this.isClassicMode);
             this.enemyManager.update(speed, dtRatio);
 
             // Ground Decorations
@@ -339,26 +343,75 @@ export class Game {
 
             // Procedural Level Generation
             // Use visual score (passed pipes) for difficulty, but could use distance too
+            // 1. Theme handling (Stable variety within map)
             const mapId = this.getMapIdByIndex(this.startMapIndex);
 
-            // In Classic Mode, we stick to the starting theme and don't progress zones
-            const effectiveScore = this.isClassicMode ? 0 : this.score;
+            // Subtle theme changes based on score milestones to keep it interesting
+            const themeScore = this.isClassicMode ? 0 : Math.floor(this.score / 50) * 50;
 
-            const stageDef = LevelGenerator.getInstance().getStageForScore(effectiveScore, mapId);
-
-            this.renderer.setTheme(stageDef, mapId);
+            // Optimization: Only update renderer theme if something meaningful changed
+            const themeKey = `${mapId}-${themeScore}-${this.currentWeather}`;
+            if (this.lastThemeName !== themeKey) {
+                const stageDef = LevelGenerator.getInstance().getStageForScore(themeScore, mapId);
+                this.renderer.setTheme(stageDef, mapId, this.currentWeather);
+                this.lastThemeName = themeKey;
+            }
             const theme = this.renderer.getCurrentTheme();
 
-            if (this.lastThemeName !== theme.pipeColor + theme.decorations) {
-                if (this.lastThemeName !== '') {
-                    // Bonus Coins every phase change (rewarding progression)
-                    this.sessionCoins += 10;
-                    this.saveManager.addCoins(10);
-                    this.updateCoinUI();
-                    this.audioManager.play('coin');
-                    window.dispatchEvent(new CustomEvent('phaseReward'));
+            // 2. Phase System based on Distance (Every 1000m)
+            const meters = this.distanceTraveled / 50;
+            const currentKm = Math.floor(meters / 1000);
+            if (currentKm > this.lastPhaseKm && !this.isClassicMode) {
+                this.lastPhaseKm = currentKm;
+
+                // Physics scaling
+                this.config.speed += 0.5;
+                this.config.gravity += 0.1; // More gravity = heavier
+                this.config.jump -= 0.5;    // Less lift force
+
+                // After 5km, extend pipe spacing and gap
+                if (currentKm >= 5) {
+                    this.config.pipeSpacing += 20;
+                    this.config.pipeGap += 10;
                 }
-                this.lastThemeName = theme.pipeColor + theme.decorations;
+
+                // Alert bird and pipes to new physics settings
+                this.bird.updateConfig(this.config);
+                this.pipeManager.setConfig(this.config);
+
+                // Reward - Reduced by 50% for balance
+                const bonus = 50;
+                this.sessionEggs += bonus;
+                this.saveManager.addEggs(bonus);
+                this.updateEggUI();
+                this.audioManager.play('egg');
+
+                window.dispatchEvent(new CustomEvent('phaseReward', {
+                    detail: {
+                        title: `PHASE ${currentKm + 1}`,
+                        amount: `+${bonus} EGGS`,
+                        special: "SPEED UP!"
+                    }
+                }));
+            }
+
+            // Score Milestones (20, 50, 100, 150... then every 100 after 500)
+            let checkM = 0;
+            if (this.score >= 20 && this.score < 50) checkM = 20;
+            else if (this.score >= 50 && this.score <= 500) checkM = Math.floor(this.score / 50) * 50;
+            else if (this.score > 500) checkM = Math.floor(this.score / 100) * 100;
+
+            if (checkM > 0 && this.score > 0 && !this.awardedMilestones.has(checkM)) {
+                this.awardedMilestones.add(checkM);
+                // Reduced milestones by 50%
+                const bonus = checkM >= 500 ? 100 : (checkM <= 50 ? 10 : 25);
+                this.sessionEggs += bonus;
+                this.saveManager.addEggs(bonus);
+                this.updateEggUI();
+                this.audioManager.play('egg');
+                window.dispatchEvent(new CustomEvent('phaseReward', {
+                    detail: { title: 'MILESTONE REACHED', amount: `+${bonus} EGGS` }
+                }));
             }
 
             this.pipeManager.setColors(theme.pipeColor);
@@ -391,25 +444,27 @@ export class Game {
         const result = this.collisionSystem.checkCollisions({
             bird: this.bird,
             pipes: this.pipeManager.getPipes(),
-            coins: this.coinManager.getCoins(),
+            eggs: this.eggManager.getEggs(),
             enemies: this.enemyManager.getEnemies(),
             saveManager: this.saveManager,
             audioManager: this.audioManager,
             particleSystem: this.particleSystem,
             config: this.config,
             score: this.score,
-            sessionCoins: this.sessionCoins,
+            sessionEggs: this.sessionEggs,
+            sessionFeathers: this.sessionFeathers,
             isClassicMode: this.isClassicMode,
             state: this.state,
             triggerDying: this.triggerDying.bind(this),
             createScorePopup: this.createScorePopup.bind(this),
             updateScoreUI: this.updateScoreUI.bind(this),
-            updateCoinUI: this.updateCoinUI.bind(this),
+            updateEggUI: this.updateEggUI.bind(this),
             onPipeCollision: (pipe, x, y, side) => this.pipeManager.addCrackToPipe(pipe, x, y, side)
         });
 
         this.score = result.score;
-        this.sessionCoins = result.sessionCoins;
+        this.sessionEggs = result.sessionEggs;
+        this.sessionFeathers = result.sessionFeathers;
     }
 
     private createScorePopup(x: number, y: number, text: string): void {
@@ -474,7 +529,7 @@ export class Game {
         if (this.state !== 'GAMEOVER') return;
 
         if (type === 'ad') {
-            this.adReviveUsed = true;
+            // No longer checking limit for ads
         } else {
             this.paidReviveCount++;
         }
@@ -482,7 +537,7 @@ export class Game {
         this.state = 'START';
         this.bird.resetStateForRevive();
         this.pipeManager.clearNearPipes(this.bird.x);
-        this.coinManager.reset();
+        this.eggManager.reset();
         this.enemyManager.reset();
 
         this.audioManager.startBGM(this.renderer.getThemeMapId());
@@ -511,7 +566,7 @@ export class Game {
         this.renderer.drawGround(this.frames, this.state === 'PLAYING' ? this.config.speed : 0);
 
         this.pipeManager.render(this.ctx, this.frames, this.isClassicMode);
-        this.coinManager.draw(this.ctx);
+        this.eggManager.draw(this.ctx);
         this.enemyManager.draw(this.ctx);
         this.renderer.drawDistanceMarkers(this.distanceTraveled, this.isClassicMode);
 
@@ -560,10 +615,12 @@ export class Game {
             const mapId = this.getMapIdByIndex(this.startMapIndex);
             this.saveManager.updateMapHighScore(mapId, this.score);
             this.saveManager.updateMapMaxDistance(mapId, this.distanceTraveled / 50);
-            this.saveManager.addMapCoins(mapId, this.sessionCoins);
+            this.saveManager.addMapEggs(mapId, this.sessionEggs);
         }
-        this.saveManager.updateBoostRemaining(this.bird.nitroRemaining);
-
+        if (this.state === 'GAMEOVER') {
+            this.saveManager.updateBoostRemaining(this.bird.energyRemaining);
+            this.saveManager.save();
+        }
         const currentDist = Math.floor(this.distanceTraveled / 50);
         if (!this.isClassicMode) {
             this.saveManager.updateMaxDistance(currentDist);
@@ -571,18 +628,21 @@ export class Game {
 
         setTimeout(() => {
             if (this.state === 'GAMEOVER') {
-                const canAdRevive = !this.adReviveUsed && !this.isClassicMode;
-                const canQuickRevive = this.paidReviveCount < 3 && !this.isClassicMode;
+                const canAdRevive = !this.isClassicMode;
+                const canQuickRevive = !this.isClassicMode;
+                const currentCost = this.paidReviveCount === 0 ? 15 : 25;
 
                 window.dispatchEvent(new CustomEvent('gameOver', {
                     detail: {
                         score: this.score,
-                        coins: this.sessionCoins,
+                        eggs: this.sessionEggs,
+                        feathers: this.sessionFeathers,
                         isClassic: this.isClassicMode,
                         distance: currentDist,
                         bestDistance: this.saveManager.getMaxDistance(),
                         canAdRevive: canAdRevive,
-                        canQuickRevive: canQuickRevive
+                        canQuickRevive: canQuickRevive,
+                        cost: currentCost
                     }
                 }));
             }
@@ -592,29 +652,39 @@ export class Game {
     restart(): void {
         this.state = 'START';
         this.score = 0;
-        this.sessionCoins = 0;
-        this.adReviveUsed = false;
+        this.sessionEggs = 0;
+        this.sessionFeathers = 0;
         this.paidReviveCount = 0;
         this.frames = 0;
         this.distanceTraveled = 0;
+        this.lastPhaseKm = 0;
+        this.awardedMilestones.clear();
         this.lastThemeName = '';
-        this.bird.reset();
+        this.currentWeather = 'normal';
+        this.weatherTimer = 30000;
 
-        // Ensure default nitro is full at start of game
-        if (this.saveManager.getEquippedBoostId() === 'nitro_default') {
-            this.saveManager.updateBoostRemaining(10); // nitro_default capacity
+        // Reset physics to defaults
+        this.config.speed = DEFAULT_CONFIG.speed;
+        this.config.gravity = DEFAULT_CONFIG.gravity;
+        this.config.jump = DEFAULT_CONFIG.jump;
+
+        this.bird.reset();
+        this.bird.updateConfig(this.config);
+
+        // Ensure default energy is full at start of game
+        if (this.saveManager.getEquippedBoostId() === 'energy_default') {
+            this.saveManager.updateBoostRemaining(10); // energy_default capacity
         }
 
-        this.syncNitroToBird(); // Ensure fresh boost state from save
+        this.syncEnergyToBird(); // Ensure fresh boost state from save
         this.pipeManager.reset();
-        this.coinManager.reset();
+        this.eggManager.reset();
         this.enemyManager.reset();
         this.particleSystem.clear();
-        this.groundDecorationManager.reset(CANVAS.WIDTH, CANVAS.HEIGHT, CANVAS.GROUND_HEIGHT);
         this.backgroundBirdManager.reset();
 
         this.updateScoreUI();
-        this.updateCoinUI();
+        this.updateEggUI();
 
         this.audioManager.stopBGM();
 
@@ -667,24 +737,60 @@ export class Game {
         this.config = { ...this.config, ...newConfig };
         this.bird.setConfig(this.config);
         this.pipeManager.setConfig(this.config);
-        this.coinManager.setConfig(this.config);
+        this.eggManager.setConfig(this.config);
         this.inputManager.setDashControl(this.config.dashControl);
     }
     getConfig(): GameConfig { return { ...this.config }; }
     getScore(): number { return this.score; }
     getEnergy(): number { return this.bird.energy; }
-    getNitroQuantity(): number {
+    getDashCooldown(): number { return this.bird.dashCooldownTimer; }
+    getEnergyQuantity(): number {
         const boostId = this.saveManager.getEquippedBoostId();
-        if (boostId === 'nitro_default') return 0;
+        if (boostId === 'energy_default') return 0;
         return this.saveManager.getBoostCount(boostId);
     }
-    getCurrentThemeName(): string { return this.renderer.getCurrentTheme().theme; }
+    getPaidReviveCount(): number { return this.paidReviveCount; }
+    getCurrentThemeName(): string { return this.lastThemeName; }
     getState(): GameStateType { return this.state; }
     public getInputManager(): InputManager { return this.inputManager; }
     public isClassic(): boolean { return this.isClassicMode; }
     public getFPS(): number { return this.fps; }
-    private updateScoreUI(): void { window.dispatchEvent(new CustomEvent('updateUI')); }
-    private updateCoinUI(): void { window.dispatchEvent(new CustomEvent('updateUI')); }
+    private updateScoreUI(newScore?: number): void {
+        if (newScore !== undefined) this.score = newScore;
+        window.dispatchEvent(new CustomEvent('updateUI'));
+    }
+    private updateEggUI(newEggs?: number, newFeathers?: number): void {
+        if (newEggs !== undefined) this.sessionEggs = newEggs;
+        if (newFeathers !== undefined) this.sessionFeathers = newFeathers;
+        window.dispatchEvent(new CustomEvent('updateUI'));
+    }
+
+    private updateWeather(dt: number): void {
+        this.weatherTimer -= (dt * 1000); // convert to ms
+        if (this.weatherTimer <= 0) {
+            const roll = Math.random();
+            if (this.currentWeather === 'normal') {
+                // Decision phase (happens every 30s when normal)
+                if (roll < 0.70) {
+                    this.currentWeather = 'normal';
+                    this.weatherTimer = 30000; // Wait another 30s
+                } else if (roll < 0.80) {
+                    this.currentWeather = 'heavy_rain';
+                    this.weatherTimer = Math.random() * 15000 + 15000; // 15-30s
+                } else if (roll < 0.90) {
+                    this.currentWeather = 'light_rain';
+                    this.weatherTimer = Math.random() * 15000 + 15000;
+                } else {
+                    this.currentWeather = 'gloomy';
+                    this.weatherTimer = Math.random() * 15000 + 15000;
+                }
+            } else {
+                // Weather effect ended, return to normal for 30s
+                this.currentWeather = 'normal';
+                this.weatherTimer = 30000;
+            }
+        }
+    }
 
     setStartMap(index: number): void {
         this.startMapIndex = index;
@@ -700,6 +806,7 @@ export class Game {
                 this.audioManager.playBGM(theme.bgm);
             }
         }
+        this.groundDecorationManager.reset(CANVAS.WIDTH, CANVAS.HEIGHT, CANVAS.GROUND_HEIGHT, mapId);
         window.dispatchEvent(new CustomEvent('mapChanged', { detail: { theme } }));
     }
 
@@ -710,7 +817,7 @@ export class Game {
     resetAllData(): void {
         this.saveManager.resetData();
         this.updateScoreUI();
-        this.updateCoinUI();
+        this.updateEggUI();
     }
 
     setGameMode(mode: 'classic' | 'advance'): void {

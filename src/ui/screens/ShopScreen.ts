@@ -1,10 +1,12 @@
 import type { IUIManager } from '../IUIManager';
 import { BOOSTS, type BoostDefinition } from '../../config/boosts';
+import { BUNDLES } from '../../config/bundles';
 import { IconDrawer } from '../IconDrawer';
+import type { BundleDefinition } from '../../types';
 
 export class ShopScreen {
     private ui: IUIManager;
-    private currentTab: 'skins' | 'boosts' = 'skins';
+    private currentTab: 'skins' | 'boosts' | 'bundles' = 'skins';
     private currentPage: number = 1;
     private readonly itemsPerPage: number = 20;
 
@@ -54,16 +56,41 @@ export class ShopScreen {
             const allSkins = this.ui.skinManager.getAllSkins();
             this.renderSkinGrid(allSkins, gridEl);
             this.renderPagination(allSkins.length, paginationEl);
+        } else if (this.currentTab === 'bundles') {
+            this.renderBundleGrid(BUNDLES, gridEl);
+            this.renderPagination(BUNDLES.length, paginationEl);
         } else {
-            const buyableBoosts = BOOSTS.filter(b => b.id !== 'nitro_default');
+            const buyableBoosts = BOOSTS.filter(b => b.id !== 'energy_default');
             this.renderBoostGrid(buyableBoosts, gridEl);
             this.renderPagination(buyableBoosts.length, paginationEl);
         }
+
+        this.updateShopBalance();
+        this.updateSkinsOwnedCount();
     }
 
     updateShopBalance(): void {
+        const eggContainer = document.getElementById('shop-egg-container');
+        const featherContainer = document.getElementById('shop-feather-container');
+        const divider = document.getElementById('shop-feather-divider');
+
         const bal = document.getElementById('shop-balance');
-        if (bal) bal.textContent = this.ui.saveManager.getCoins().toString();
+        const featherBal = document.getElementById('shop-feather-balance');
+
+        if (bal) bal.textContent = this.ui.saveManager.getEggs().toString();
+        if (featherBal) featherBal.textContent = this.ui.saveManager.getFeathers().toString();
+
+        if (this.currentTab === 'boosts') {
+            if (eggContainer) eggContainer.style.display = 'inline';
+            if (divider) divider.style.display = 'none';
+            if (featherContainer) featherContainer.style.display = 'none';
+            if (document.getElementById('shop-skins-count')) document.getElementById('shop-skins-count')!.style.display = 'none';
+        } else {
+            if (eggContainer) eggContainer.style.display = 'none';
+            if (divider) divider.style.display = 'none';
+            if (featherContainer) featherContainer.style.display = 'inline';
+            if (document.getElementById('shop-skins-count')) document.getElementById('shop-skins-count')!.style.display = 'block';
+        }
     }
 
     updateSkinsOwnedCount(): void {
@@ -97,7 +124,7 @@ export class ShopScreen {
                 </div>
                 <div class="card-name">${skin.name}</div>
                 <button class="shop-card-btn ${isOwned ? 'owned' : 'buy'}" style="width: 100%" ${isOwned ? 'disabled' : ''}>
-                    ${isOwned ? 'OWNED' : `$${skin.price}`}
+                    ${isOwned ? 'OWNED' : skin.price}
                 </button>
             `;
 
@@ -127,12 +154,12 @@ export class ShopScreen {
             card.className = `skin-card ${isEquipped ? 'equipped' : ''}`;
 
             card.innerHTML = `
-                <div class="card-preview-box">
-                    <img src="${IconDrawer.getNitroIcon(boost.id)}" alt="icon" style="width: 45px; height: 45px;">
+                <div class="card-preview-box" style="position: relative; flex-direction: column;">
+                    <img src="${IconDrawer.getEnergyIcon(boost.id, 100)}" alt="icon" style="width: 70px; height: 70px; object-fit: contain;">
+                    <div style="font-size: 0.58rem; color: #888; text-transform: uppercase; margin-top: 2px;">${boost.capacity}m Capacity</div>
                 </div>
                 <div class="card-name">${boost.name}</div>
-                <div style="font-size: 0.55rem; color: #888; text-align: center; margin-bottom: 0.5rem;">${boost.capacity}m Capacity</div>
-                <button class="shop-card-btn buy" style="width: 100%">BUY $${boost.price}</button>
+                <button class="shop-card-btn buy" style="width: 100%">${boost.price}</button>
             `;
 
             const signal = this.ui.getSignal();
@@ -176,18 +203,81 @@ export class ShopScreen {
         container.appendChild(createBtn('>', this.currentPage + 1, false, this.currentPage === totalPages));
     }
 
+    private renderBundleGrid(bundles: BundleDefinition[], gridEl: HTMLElement): void {
+        gridEl.innerHTML = '';
+        const start = (this.currentPage - 1) * this.itemsPerPage;
+        const pageItems = bundles.slice(start, start + this.itemsPerPage);
+
+        const ownedSkins = this.ui.saveManager.getOwnedSkins();
+
+        pageItems.forEach(bundle => {
+            const card = document.createElement('div');
+            // Check if all skins in bundle are already owned
+            const ownAll = bundle.skinIds.every(id => ownedSkins.includes(id));
+
+            card.className = `skin-card bundle-card ${ownAll ? 'owned-skin' : ''}`;
+
+            const signal = this.ui.getSignal();
+            card.addEventListener('mouseenter', (e) => this.ui.showTooltip(bundle.description, e.clientX, e.clientY), { signal });
+            card.addEventListener('mouseleave', () => this.ui.hideTooltip(), { signal });
+
+            const previewIconId = bundle.skinIds[0]; // Just use the first one for preview
+
+            card.innerHTML = `
+                <div class="card-preview-box" style="position: relative; flex-direction: column;">
+                    <div id="bundle-preview-${bundle.id}"></div>
+                    <div style="font-size: 0.5rem; color: #ffaa00; margin-top: 5px; font-weight: 800;">5 COLORS SET</div>
+                </div>
+                <div class="card-name">${bundle.name}</div>
+                <div style="font-size: 0.6rem; color: var(--neon-red); text-decoration: line-through; margin-top: -5px;">${Math.round(bundle.price / 0.8)}</div>
+                <button class="shop-card-btn ${ownAll ? 'owned' : 'buy'}" style="width: 100%" ${ownAll ? 'disabled' : ''}>
+                    ${ownAll ? 'OWNED' : bundle.price}
+                </button>
+            `;
+
+            if (!ownAll) {
+                card.querySelector('.shop-card-btn')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.ui.playClick();
+                    this.handleBundleAction(bundle);
+                }, { signal });
+            }
+
+            gridEl.appendChild(card);
+            const previewBox = card.querySelector(`#bundle-preview-${bundle.id}`);
+            if (previewBox) previewBox.appendChild(this.ui.skinManager.drawPreview(previewIconId));
+        });
+    }
+
+    private handleBundleAction(bundle: BundleDefinition): void {
+        this.ui.showConfirm(`PURCHASE BUNDLE: ${bundle.name}`, `Spend ${bundle.price} feathers to unlock all 5 colors?`, () => {
+            if (this.ui.saveManager.spendFeathers(bundle.price)) {
+                bundle.skinIds.forEach(id => {
+                    if (!this.ui.saveManager.getOwnedSkins().includes(id)) {
+                        this.ui.saveManager.unlockSkin(id);
+                    }
+                });
+                this.renderShopGrid();
+                this.ui.updateAllUI();
+                this.ui.showCentralNotification(`BUNDLE UNLOCKED!`, 'success');
+            } else {
+                this.ui.showCentralNotification('INSUFFICIENT FEATHERS', 'error');
+            }
+        });
+    }
+
     private handleSkinAction(id: string, name: string, price: number): void {
         const owned = this.ui.saveManager.getOwnedSkins();
         if (owned.includes(id)) return;
 
-        this.ui.showConfirm(`PURCHASE: ${name}`, `Spend ${price} credits to unlock this skin?`, () => {
-            if (this.ui.saveManager.spendCoins(price)) {
+        this.ui.showConfirm(`PURCHASE: ${name}`, `Spend ${price} feathers to unlock this skin?`, () => {
+            if (this.ui.saveManager.spendFeathers(price)) {
                 this.ui.saveManager.unlockSkin(id);
                 this.renderShopGrid();
                 this.ui.updateAllUI();
                 this.ui.showCentralNotification(`${name.toUpperCase()} UNLOCKED!`, 'success');
             } else {
-                this.ui.showCentralNotification('INSUFFICIENT CREDITS', 'error');
+                this.ui.showCentralNotification('INSUFFICIENT FEATHERS', 'error');
             }
         });
     }
@@ -197,13 +287,13 @@ export class ShopScreen {
             const quantity = qty || 1;
             const total = boost.price * quantity;
 
-            if (this.ui.saveManager.spendCoins(total)) {
+            if (this.ui.saveManager.spendEggs(total)) {
                 this.ui.saveManager.addBoostToInventory(boost.id, quantity);
                 this.renderShopGrid();
                 this.ui.updateAllUI();
                 this.ui.showCentralNotification(`${boost.name} x${quantity} PURCHASED!`, 'success');
             } else {
-                this.ui.showCentralNotification('INSUFFICIENT CREDITS', 'error');
+                this.ui.showCentralNotification('INSUFFICIENT EGGS', 'error');
             }
         }, true);
     }

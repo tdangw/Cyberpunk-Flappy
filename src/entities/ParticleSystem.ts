@@ -86,7 +86,7 @@ export class ParticleSystem {
         p.y = y;
         p.vx = 0;
         p.vy = -2;
-        p.life = 1.2;
+        p.life = 1.7;
         p.color = color;
         p.text = text;
 

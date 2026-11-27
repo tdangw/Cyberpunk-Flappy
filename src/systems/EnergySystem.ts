@@ -3,9 +3,9 @@ import { SaveManager } from '../managers/SaveManager';
 import { Bird } from '../entities/Bird';
 
 /**
- * Handles Nitro/Stamina logic, inventory usage, and bird syncing.
+ * Handles Energy/Stamina logic, inventory usage, and bird syncing.
  */
-export class NitroSystem {
+export class EnergySystem {
     private saveManager: SaveManager;
     private abortController = new AbortController();
     private bird: Bird;
@@ -19,7 +19,7 @@ export class NitroSystem {
 
     private setupEvents(): void {
         const signal = this.abortController.signal;
-        window.addEventListener('nitroDepleted', () => this.handleDepletion(), { signal });
+        window.addEventListener('energyDepleted', () => this.handleDepletion(), { signal });
     }
 
     public destroy(): void {
@@ -36,11 +36,11 @@ export class NitroSystem {
         let capacity = boostDef.capacity;
 
         // Safety fallback for default
-        if (boostId === 'nitro_default' && capacity <= 0) {
+        if (boostId === 'energy_default' && capacity <= 0) {
             capacity = BOOSTS[0].capacity;
         }
 
-        this.bird.setNitroState(
+        this.bird.setEnergyState(
             boostDef.id,
             capacity,
             remaining,
@@ -51,7 +51,7 @@ export class NitroSystem {
     private handleDepletion(): void {
         const boostId = this.saveManager.getEquippedBoostId();
 
-        if (boostId !== 'nitro_default') {
+        if (boostId !== 'energy_default') {
             const count = this.saveManager.getBoostCount(boostId);
             if (count > 0) {
                 // Replenish: use one from inventory and refill the bird's tank
@@ -67,7 +67,7 @@ export class NitroSystem {
         }
 
         // Fallback to default if no boosters left or using default
-        this.saveManager.setEquippedBoost('nitro_default', BOOSTS[0].capacity);
+        this.saveManager.setEquippedBoost('energy_default', BOOSTS[0].capacity);
         this.syncToBird();
 
         // Notify UI to update inventory counts
@@ -75,7 +75,7 @@ export class NitroSystem {
     }
 
     public resetDefault(): void {
-        if (this.saveManager.getEquippedBoostId() === 'nitro_default') {
+        if (this.saveManager.getEquippedBoostId() === 'energy_default') {
             this.saveManager.updateBoostRemaining(BOOSTS[0].capacity);
         }
     }

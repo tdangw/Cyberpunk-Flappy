@@ -3,6 +3,7 @@ import { SaveManager } from '../managers/SaveManager';
 import { SkinManager } from '../managers/SkinManager';
 import { AudioManager } from '../managers/AudioManager';
 import { IconDrawer } from './IconDrawer';
+import { AdManager } from '../managers/AdManager';
 import type { IUIManager } from './IUIManager';
 import { ShopScreen } from './screens/ShopScreen';
 import { InventoryScreen } from './screens/InventoryScreen';
@@ -27,6 +28,8 @@ export class UIManager implements IUIManager {
     settingsScreen: SettingsScreen;
     startScreen: StartScreen;
     hud: HUD;
+
+    private currentGameOverData: any = null;
 
     private confirmCallback: ((qty?: number) => void) | null = null;
     private tooltipEl: HTMLElement | null = null;
@@ -144,47 +147,63 @@ export class UIManager implements IUIManager {
 
         this.setupConfirmListeners();
 
-        // Retry & Revive
+        // Retry & Continue Logic
         bindAction('restartBtn', (e) => {
             if (e) { e.preventDefault(); e.stopPropagation(); }
             this.playClick();
-            this.hud.stopReviveTimer();
             this.hud.hideGameOver();
             this.startScreen.show();
             this.game.restart();
         });
 
-        bindAction('reviveBtn', () => {
-            const cost = 3;
-            if (this.saveManager.getCoins() >= cost) {
+        bindAction('continueEggBtn', () => {
+            const cost = this.game.getPaidReviveCount() === 0 ? 15 : 25;
+            if (this.saveManager.getEggs() >= cost) {
                 this.playClick();
-                this.saveManager.spendCoins(cost);
+                this.saveManager.spendEggs(cost);
                 this.updateAllUI();
-                this.hud.stopReviveTimer();
-                this.hud.hideGameOver();
+                this.hud.hideContinueScreen();
                 this.game.revive('paid');
             } else {
-                this.showError('INSUFFICIENT CREDITS');
-                const btn = document.getElementById('reviveBtn');
+                this.showError('INSUFFICIENT EGGS');
+                const btn = document.getElementById('continueEggBtn');
                 btn?.classList.add('shake-error');
                 setTimeout(() => btn?.classList.remove('shake-error'), 500);
             }
         });
 
-        bindAction('reviveAdBtn', () => {
+        bindAction('continueAdBtn', async () => {
             this.playClick();
-            this.hud.stopReviveTimer();
-            const btn = document.getElementById('reviveAdBtn');
+            const btn = document.getElementById('continueAdBtn');
             if (btn) {
-                const originalText = btn.innerHTML;
-                btn.innerHTML = '<span>WATCHING AD...</span>';
+                const originalContent = btn.innerHTML;
+                btn.innerHTML = '<span>LOADING AD...</span>';
                 btn.style.pointerEvents = 'none';
-                setTimeout(() => {
-                    this.hud.hideGameOver();
+
+                const rewardEarned = await AdManager.getInstance().showRewardedAd();
+
+                if (rewardEarned) {
+                    this.hud.hideContinueScreen();
                     this.game.revive('ad');
-                    btn.innerHTML = originalText;
-                    btn.style.pointerEvents = 'auto';
-                }, 1500);
+                } else {
+                    this.showError('AD FAILED TO LOAD');
+                }
+
+                btn.innerHTML = originalContent;
+                btn.style.pointerEvents = 'auto';
+            }
+        });
+
+        bindAction('noThanksBtn', () => {
+            this.playClick();
+            this.hud.hideContinueScreen();
+            if (this.currentGameOverData) {
+                this.hud.showGameOver(
+                    this.currentGameOverData.score,
+                    this.currentGameOverData.eggs,
+                    this.currentGameOverData.isClassic,
+                    this.currentGameOverData.bestDistance
+                );
             }
         });
 
@@ -221,15 +240,21 @@ export class UIManager implements IUIManager {
         });
 
         window.addEventListener('gameOver', ((e: CustomEvent) => {
-            this.hud.setMascotVisible(false); // Keep hidden on Game Over as well
-            this.hud.showGameOver(
-                e.detail.score,
-                e.detail.coins,
-                e.detail.isClassic,
-                e.detail.bestDistance,
-                e.detail.canAdRevive,
-                e.detail.canQuickRevive
-            );
+            this.hud.setMascotVisible(false);
+            this.currentGameOverData = e.detail;
+
+            // If eligible for continue, show continue screen first
+            if (e.detail.canAdRevive || e.detail.canQuickRevive) {
+                this.hud.showContinueScreen(e.detail.canAdRevive, e.detail.canQuickRevive, e.detail.cost);
+            } else {
+                // Otherwise straight to game over
+                this.hud.showGameOver(
+                    e.detail.score,
+                    e.detail.eggs,
+                    e.detail.isClassic,
+                    e.detail.bestDistance
+                );
+            }
         }) as EventListener);
 
         window.addEventListener('updateUI', () => this.updateAllUI());
@@ -249,7 +274,9 @@ export class UIManager implements IUIManager {
             }
         });
 
-        window.addEventListener('phaseReward', () => this.hud.showBonus());
+        window.addEventListener('phaseReward', ((e: CustomEvent) => {
+            this.hud.showBonus(e.detail?.title, e.detail?.amount, e.detail?.special);
+        }) as EventListener);
         window.addEventListener('fpsUpdate', ((e: CustomEvent) => {
             const el = document.getElementById('fps-display');
             if (el) el.textContent = `${e.detail} FPS`;

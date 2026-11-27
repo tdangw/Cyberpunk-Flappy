@@ -66,12 +66,13 @@ export class WeatherSystem {
         this.starCache = canvas;
     }
 
-    public drawRain(_frames: number, isActive: boolean = true): void {
+    public drawRain(_frames: number, intensity: 'light' | 'heavy' = 'light', isActive: boolean = true): void {
+        const isHeavy = intensity === 'heavy';
         const CONFIG = {
-            RAIN_COUNT: this.isMobile ? 15 : 25,
-            WIND: -2,
-            FALL_SPEED: 1.0,
-            LENGTH_MULT: 1.0
+            RAIN_COUNT: (this.isMobile ? (isHeavy ? 25 : 12) : (isHeavy ? 50 : 20)),
+            WIND: isHeavy ? -4 : -2,
+            FALL_SPEED: isHeavy ? 1.5 : 1.0,
+            LENGTH_MULT: isHeavy ? 1.4 : 1.0
         };
 
         // Smoothly transition opacity
@@ -85,6 +86,7 @@ export class WeatherSystem {
 
         if (this.rainOpacity <= 0) return;
 
+        // Re-init particles if count changes based on intensity
         if (this.rainParticles.length !== CONFIG.RAIN_COUNT) {
             this.rainParticles = [];
             for (let i = 0; i < CONFIG.RAIN_COUNT; i++) {
@@ -96,14 +98,13 @@ export class WeatherSystem {
         ctx.save();
         ctx.lineCap = 'round';
         ctx.strokeStyle = '#fff';
-        ctx.globalAlpha = 0.4 * this.rainOpacity; // Multiply by our transition alpha
-        ctx.lineWidth = 1;
+        ctx.globalAlpha = (isHeavy ? 0.5 : 0.3) * this.rainOpacity;
+        ctx.lineWidth = isHeavy ? 1.2 : 1.0;
         ctx.beginPath();
 
         for (const p of this.rainParticles) {
             p.update(CONFIG, CANVAS.WIDTH, CANVAS.HEIGHT);
             ctx.moveTo(p.x, p.y);
-            // Increased tilt multiplier to make the "falling towards left" effect clear
             ctx.lineTo(p.x + (CONFIG.WIND * 1.5), p.y + p.len);
         }
         ctx.stroke();
@@ -112,21 +113,17 @@ export class WeatherSystem {
     }
 
     public drawStorm(frames: number, isActive: boolean = true): void {
-        this.drawRain(frames, isActive);
-
-        const LIGHTNING_FREQ = 1;
-        if (this.rainOpacity > 0.5 && Math.random() < (LIGHTNING_FREQ / 1200)) {
-            this.ctx.fillStyle = `rgba(255, 255, 255, ${Math.random() * 0.15 + 0.05})`;
-            this.ctx.fillRect(0, 0, CANVAS.WIDTH, CANVAS.HEIGHT);
-        }
+        // Storm is now just Heavy Rain without the flashing as requested
+        this.drawRain(frames, 'heavy', isActive);
     }
 
     public drawSmoke(frames: number): void {
         const ctx = this.ctx;
         ctx.fillStyle = '#505050';
         const timeSc = frames * 0.05;
+        const count = this.isMobile ? 8 : 15;
 
-        for (let i = 0; i < 15; i++) {
+        for (let i = 0; i < count; i++) {
             const yOffset = ((frames * 1.5) + (i * 60)) % CANVAS.HEIGHT;
             const y = CANVAS.HEIGHT - yOffset;
             const x = (i * 70 + Math.sin(timeSc + i) * 30) % CANVAS.WIDTH;
@@ -135,9 +132,8 @@ export class WeatherSystem {
             ctx.globalAlpha = opacity * 0.2;
 
             const size = 3 + Math.sin(i) * 2;
-            ctx.beginPath();
-            ctx.arc(x, y, size, 0, Math.PI * 2);
-            ctx.fill();
+            // Use rect instead of arc for smoke particles - much faster on old Android
+            ctx.fillRect(x - size, y - size, size * 2, size * 2);
         }
         ctx.globalAlpha = 1.0;
     }
@@ -146,7 +142,8 @@ export class WeatherSystem {
         const ctx = this.ctx;
         ctx.fillStyle = '#646464';
         ctx.globalAlpha = 0.5;
-        for (let i = 0; i < 40; i++) {
+        const count = this.isMobile ? 20 : 40;
+        for (let i = 0; i < count; i++) {
             const x = (i * 99 + Math.sin(frames * 0.05) * 20) % CANVAS.WIDTH;
             const y = (i * 77 + frames * 1.5) % CANVAS.HEIGHT;
             ctx.fillRect(x, y, 2.5, 2.5);
@@ -229,17 +226,25 @@ export class WeatherSystem {
         const time = frames * 0.002;
 
         const drawCloud = (x: number, y: number, r: number, color1: string) => {
+            // OPTIMIZATION: Instead of full screen fillRect, only fill the bounding box of the radial gradient
             const grad = this.ctx.createRadialGradient(x, y, 0, x, y, r);
             grad.addColorStop(0, color1);
             grad.addColorStop(1, 'rgba(0,0,0,0)');
             this.ctx.fillStyle = grad;
-            this.ctx.fillRect(0, 0, CANVAS.WIDTH, CANVAS.HEIGHT);
+            // Draw only in the area affected by the gradient to avoid expensive full-screen overdraw
+            this.ctx.fillRect(x - r, y - r, r * 2, r * 2);
         };
 
-        drawCloud(400 + Math.sin(time) * 100, 200, 600, 'rgba(29, 78, 216, 0.4)');
-        drawCloud(1000 + Math.cos(time * 0.8) * 150, 400, 700, 'rgba(30, 58, 138, 0.3)');
-        drawCloud(600 + Math.sin(time * 1.2) * 200, 500, 500, 'rgba(88, 28, 135, 0.2)');
-        drawCloud(200 + Math.cos(time * 1.6) * 120, 100, 400, 'rgba(6, 182, 212, 0.15)');
+        if (this.isMobile) {
+            // Fewer clouds on mobile
+            drawCloud(400 + Math.sin(time) * 100, 200, 600, 'rgba(29, 78, 216, 0.4)');
+            drawCloud(1000 + Math.cos(time * 0.8) * 150, 400, 700, 'rgba(30, 58, 138, 0.3)');
+        } else {
+            drawCloud(400 + Math.sin(time) * 100, 200, 600, 'rgba(29, 78, 216, 0.4)');
+            drawCloud(1000 + Math.cos(time * 0.8) * 150, 400, 700, 'rgba(30, 58, 138, 0.3)');
+            drawCloud(600 + Math.sin(time * 1.2) * 200, 500, 500, 'rgba(88, 28, 135, 0.2)');
+            drawCloud(200 + Math.cos(time * 1.6) * 120, 100, 400, 'rgba(6, 182, 212, 0.15)');
+        }
 
         this.ctx.restore();
         this.drawGlowingStars(frames);
@@ -291,7 +296,7 @@ export class WeatherSystem {
         this.ctx.fill();
     }
 
-    public drawSun(frames: number): void {
+    public drawSun(frames: number, isStatic: boolean = false): void {
         const cx = CANVAS.WIDTH - 200;
         const cy = 120;
 
@@ -304,7 +309,9 @@ export class WeatherSystem {
 
         this.ctx.save();
         this.ctx.translate(cx, cy);
-        this.ctx.rotate(frames * 0.002);
+        if (!isStatic) {
+            this.ctx.rotate(frames * 0.002);
+        }
         this.ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
         const rayCount = 8;
         for (let i = 0; i < rayCount; i++) {
@@ -326,12 +333,14 @@ export class WeatherSystem {
         this.ctx.fillRect(0, 0, CANVAS.WIDTH, CANVAS.HEIGHT);
     }
 
-    public applySunRays(frames: number): void {
+    public applySunRays(frames: number, isStatic: boolean = false): void {
         this.ctx.save();
-        this.ctx.globalCompositeOperation = 'overlay';
-        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+        // Use 'screen' or simple alpha for more stable visuals than 'overlay'
+        this.ctx.globalCompositeOperation = 'screen';
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
         for (let i = 0; i < 3; i++) {
-            const x = ((i * 500 + frames * 0.2) % (CANVAS.WIDTH + 400)) - 200;
+            const offset = isStatic ? 0 : frames * 0.2;
+            const x = ((i * 500 + offset) % (CANVAS.WIDTH + 400)) - 200;
             this.ctx.beginPath();
             this.ctx.moveTo(x, -50);
             this.ctx.lineTo(x + 150, -50);

@@ -12,6 +12,8 @@ export class SaveManager {
 
     private constructor() {
         this.data = this.load();
+
+        this.save();
     }
 
     static getInstance(): SaveManager {
@@ -24,57 +26,48 @@ export class SaveManager {
     private load(): PlayerData {
         const saved = localStorage.getItem(this.storageKey);
         const backup = localStorage.getItem(this.backupKey);
+        let content: PlayerData | null = null;
 
         if (saved) {
             try {
                 const parsed = JSON.parse(saved);
                 if (this.verifySignature(parsed)) {
-                    // Main save is valid, update backup just in case
-                    localStorage.setItem(this.backupKey, saved);
-                    return parsed.content;
+                    content = parsed.content;
                 } else {
-                    console.warn('⚠️ MAIN SAVE TAMPERED. Attempting to restore from backup.');
                     this.wasTampered = true;
-                    // Trigger UI alert event
                     window.dispatchEvent(new CustomEvent('securityAlert'));
-
-                    // Try backup
                     if (backup) {
-                        try {
-                            const parsedBak = JSON.parse(backup);
-                            if (this.verifySignature(parsedBak)) {
-                                console.log('✅ Success: Restored from last known valid backup.');
-                                return parsedBak.content;
-                            }
-                        } catch (e) { /* ignore */ }
+                        const parsedBak = JSON.parse(backup);
+                        if (this.verifySignature(parsedBak)) content = parsedBak.content;
                     }
                 }
-            } catch (e) {
-                console.error('Failed to parse saved data', e);
-            }
+            } catch (e) { /* ignore */ }
         }
-        return this.getDefaultData();
+        if (!content) content = this.getDefaultData();
+
+        return content;
     }
 
     public isTampered(): boolean { return this.wasTampered; }
 
     private getDefaultData(): PlayerData {
         return {
-            coins: 10000000,
+            eggs: 0,
+            feathers: 0,
             ownedSkins: ['sphere-0'],
             equippedSkin: 'sphere-0',
             highScore: 0,
-            equippedBoostId: 'nitro_default',
+            equippedBoostId: 'energy_default',
             boostRemainingMeters: 10,
             inventoryBoosts: {},
             maxDistance: 0,
             mapHighScores: {},
             mapMaxDistances: {},
-            mapTotalCoins: {}
+            mapTotalEggs: {}
         };
     }
 
-    resetData(): void {
+    public resetData(): void {
         this.data = this.getDefaultData();
         this.save();
         localStorage.removeItem(this.backupKey);
@@ -100,7 +93,7 @@ export class SaveManager {
         return this.generateSignature(savedObj.content) === savedObj.sig;
     }
 
-    save(): void {
+    public save(): void {
         const wrapped = {
             content: this.data,
             sig: this.generateSignature(this.data)
@@ -111,22 +104,38 @@ export class SaveManager {
         localStorage.setItem(this.backupKey, serialized);
     }
 
-    getCoins(): number { return this.data.coins; }
-    addCoins(amount: number): void { this.data.coins += amount; this.save(); }
-    spendCoins(amount: number): boolean {
-        if (this.data.coins >= amount) {
-            this.data.coins -= amount;
+    public getEggs(): number { return this.data.eggs; }
+    public getFeathers(): number { return this.data.feathers || 0; }
+
+    public addEggs(amount: number): void { this.data.eggs += amount; this.save(); }
+    public addFeathers(amount: number): void {
+        this.data.feathers = (this.data.feathers || 0) + amount;
+        this.save();
+    }
+
+    public spendEggs(amount: number): boolean {
+        if (this.data.eggs >= amount) {
+            this.data.eggs -= amount;
             this.save();
             return true;
         }
         return false;
     }
 
-    getHighScore(isClassic: boolean = false): number {
+    public spendFeathers(amount: number): boolean {
+        if ((this.data.feathers || 0) >= amount) {
+            this.data.feathers = (this.data.feathers || 0) - amount;
+            this.save();
+            return true;
+        }
+        return false;
+    }
+
+    public getHighScore(isClassic: boolean = false): number {
         return isClassic ? (this.data.classicHighScore || 0) : (this.data.highScore || 0);
     }
 
-    updateHighScore(score: number, isClassic: boolean = false): boolean {
+    public updateHighScore(score: number, isClassic: boolean = false): boolean {
         if (isClassic) {
             if (score > (this.data.classicHighScore || 0)) {
                 this.data.classicHighScore = score;
@@ -143,11 +152,11 @@ export class SaveManager {
         return false;
     }
 
-    getMapHighScore(mapId: string): number {
+    public getMapHighScore(mapId: string): number {
         return this.data.mapHighScores?.[mapId] || 0;
     }
 
-    updateMapHighScore(mapId: string, score: number): boolean {
+    public updateMapHighScore(mapId: string, score: number): boolean {
         if (!this.data.mapHighScores) this.data.mapHighScores = {};
 
         const current = this.data.mapHighScores[mapId] || 0;
@@ -163,11 +172,11 @@ export class SaveManager {
         return false;
     }
 
-    getMapMaxDistance(mapId: string): number {
+    public getMapMaxDistance(mapId: string): number {
         return this.data.mapMaxDistances?.[mapId] || 0;
     }
 
-    updateMapMaxDistance(mapId: string, distance: number): boolean {
+    public updateMapMaxDistance(mapId: string, distance: number): boolean {
         if (!this.data.mapMaxDistances) this.data.mapMaxDistances = {};
         const current = this.data.mapMaxDistances[mapId] || 0;
         if (distance > current) {
@@ -178,18 +187,18 @@ export class SaveManager {
         return false;
     }
 
-    getMapTotalCoins(mapId: string): number {
-        return this.data.mapTotalCoins?.[mapId] || 0;
+    public getMapTotalEggs(mapId: string): number {
+        return this.data.mapTotalEggs?.[mapId] || 0;
     }
 
-    addMapCoins(mapId: string, amount: number): void {
-        if (!this.data.mapTotalCoins) this.data.mapTotalCoins = {};
-        this.data.mapTotalCoins[mapId] = (this.data.mapTotalCoins[mapId] || 0) + amount;
+    public addMapEggs(mapId: string, amount: number): void {
+        if (!this.data.mapTotalEggs) this.data.mapTotalEggs = {};
+        this.data.mapTotalEggs[mapId] = (this.data.mapTotalEggs[mapId] || 0) + amount;
         this.save();
     }
 
-    getMaxDistance(): number { return this.data.maxDistance || 0; }
-    updateMaxDistance(distance: number): boolean {
+    public getMaxDistance(): number { return this.data.maxDistance || 0; }
+    public updateMaxDistance(distance: number): boolean {
         if (distance > (this.data.maxDistance || 0)) {
             this.data.maxDistance = Math.floor(distance);
             this.save();
@@ -198,50 +207,50 @@ export class SaveManager {
         return false;
     }
 
-    getOwnedSkins(): string[] { return this.data.ownedSkins; }
-    unlockSkin(id: string): void {
+    public getOwnedSkins(): string[] { return this.data.ownedSkins; }
+    public unlockSkin(id: string): void {
         if (!this.data.ownedSkins.includes(id)) {
             this.data.ownedSkins.push(id);
             this.save();
         }
     }
 
-    getEquippedSkin(): string { return this.data.equippedSkin; }
-    equipSkin(id: string): void {
+    public getEquippedSkin(): string { return this.data.equippedSkin; }
+    public equipSkin(id: string): void {
         this.data.equippedSkin = id;
         this.save();
     }
 
-    getEquippedBoostId(): string {
-        return this.data.equippedBoostId || 'nitro_default';
+    public getEquippedBoostId(): string {
+        return this.data.equippedBoostId || 'energy_default';
     }
 
-    setEquippedBoost(id: string, capacity: number): void {
+    public setEquippedBoost(id: string, capacity: number): void {
         this.data.equippedBoostId = id;
         this.data.boostRemainingMeters = capacity;
         this.save();
     }
 
-    getBoostRemaining(): number {
+    public getBoostRemaining(): number {
         return this.data.boostRemainingMeters || 0;
     }
 
-    updateBoostRemaining(meters: number): void {
+    public updateBoostRemaining(meters: number): void {
         this.data.boostRemainingMeters = meters;
         this.save();
     }
 
-    addBoostToInventory(id: string, count: number = 1): void {
+    public addBoostToInventory(id: string, count: number = 1): void {
         if (!this.data.inventoryBoosts) this.data.inventoryBoosts = {};
         this.data.inventoryBoosts[id] = (this.data.inventoryBoosts[id] || 0) + count;
         this.save();
     }
 
-    getBoostCount(id: string): number {
+    public getBoostCount(id: string): number {
         return this.data.inventoryBoosts?.[id] || 0;
     }
 
-    useBoostFromInventory(id: string): boolean {
+    public useBoostFromInventory(id: string): boolean {
         if (!this.data.inventoryBoosts || !this.data.inventoryBoosts[id]) return false;
         this.data.inventoryBoosts[id]--;
         if (this.data.inventoryBoosts[id] <= 0) delete this.data.inventoryBoosts[id];
